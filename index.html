@@ -408,6 +408,18 @@
     .add-box .editor-label {
       margin-top: 8px;
     }
+    .add-box #addQuePasa {
+      display: block;
+      width: 100%;
+      height: 44px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0 12px;
+      font-size: 0.95rem;
+      background: var(--surface);
+      color: var(--text);
+      box-sizing: border-box;
+    }
     .btn-date {
       flex-shrink: 0;
       width: 28px;
@@ -1222,6 +1234,8 @@
           <button type="button" data-val="escalables">🚀 Apuestas Escalables</button>
           <button type="button" data-val="hogar">🏡 Hogar y Trámites</button>
         </div>
+        <label class="editor-label" for="addQuePasa">¿Qué pasa si no lo hago?</label>
+        <input type="text" id="addQuePasa" maxlength="160" placeholder="Un recordatorio corto…" />
       </div>
       <input type="date" id="inputFechaItem" class="fecha-picker-hidden" tabindex="-1" aria-hidden="true" />
       <div class="actions">
@@ -3308,6 +3322,8 @@
     var addMeta = document.getElementById("addMeta");
     var meta = (addMeta && addMeta.getAttribute("data-selected")) || "";
     if (!metaValida(meta)) meta = "";
+    var addQuePasa = document.getElementById("addQuePasa");
+    var quePasa = (addQuePasa && addQuePasa.value) ? addQuePasa.value.trim() : "";
     var data = loadBuzon();
     var id = "c" + data.nextCustomId;
     data.nextCustomId += 1;
@@ -3325,7 +3341,7 @@
       consecuencia: cons,
       meta: meta,
       tipo: tipo,
-      que_pasa: "",
+      que_pasa: quePasa,
       nivel: "buzon"
     }));
     saveBuzon(data);
@@ -3335,6 +3351,7 @@
     if (addTipo) setChoiceGroup(addTipo, "");
     if (addConsec) setChoiceGroup(addConsec, "0");
     if (addMeta) setChoiceGroup(addMeta, "");
+    if (addQuePasa) addQuePasa.value = "";
     renderBuzon();
   }
 
@@ -4017,6 +4034,12 @@
     document.getElementById("btnExportarBuzon").addEventListener("click", exportBuzonCsv);
     document.getElementById("btnAgregar").addEventListener("click", addBuzonItem);
     document.getElementById("inputBuzon").addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        addBuzonItem();
+      }
+    });
+    document.getElementById("addQuePasa").addEventListener("keydown", function (ev) {
       if (ev.key === "Enter") {
         ev.preventDefault();
         addBuzonItem();
