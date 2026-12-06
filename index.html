@@ -1097,11 +1097,16 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
+      gap: 4px;
       margin: -4px 0 8px;
-      font-size: 0.85rem;
+      font-size: 0.75rem;
       font-weight: 700;
       color: var(--accent);
+      white-space: nowrap;
+    }
+    .motor-txt {
+      min-width: 0;
+      letter-spacing: -0.02em;
     }
     .motor-linea.cumplida .motor-txt { color: var(--done-text); }
     .motor-btn {
@@ -1212,7 +1217,7 @@
       <p class="meta"><span id="fechaHoy"></span><button type="button" class="ciudad-btn" id="btnCiudad" aria-label="Cambiar de ciudad">📍 Medellín</button></p>
       <p class="counter" id="contador">Llevas 0 de 30</p>
       <div class="motor-linea" id="motorLinea">
-        <span class="motor-txt" id="motorTxt">🚀 Motor: 0 de 2</span>
+        <span class="motor-txt" id="motorTxt">🚀 Apuestas Escalables: 0 de 2</span>
         <button type="button" class="motor-btn" id="btnMotorMas" aria-label="Sumar un mensaje o llamada a alguien que puede contratarte">+1</button>
         <button type="button" class="motor-btn motor-undo" id="btnMotorDeshacer" aria-label="Deshacer el último +1">↶</button>
       </div>
@@ -1369,7 +1374,7 @@
         <h2>Revisión del viernes</h2>
         <p class="ind-sub" id="viernesSemana">Los 3 números de la semana (lunes a domingo).</p>
         <div class="viernes-fila">
-          <span class="viernes-lab">🚀 Motor: mensajes o llamadas a gente que puede contratarte (meta 2)</span>
+          <span class="viernes-lab">🚀 Apuestas Escalables: mensajes o llamadas a gente que puede contratarte (meta 2)</span>
           <span class="viernes-num" id="viernesMotor">0</span>
         </div>
         <div class="viernes-fila">
@@ -3946,7 +3951,7 @@
     var com = countCerradasMeta(data, "compromisos", 7);
     var saludHogar = countCerradasMeta(data, "salud_cuerpo", 7) + countCerradasMeta(data, "hogar", 7);
     var cards = [
-      ["🚀 Motor de la semana (lunes a domingo)", motorSemana + " / " + MOTOR_META, "Mensajes o llamadas a gente que puede contratarte"],
+      ["🚀 Apuestas Escalables", motorSemana + " / " + MOTOR_META, "Mensajes o llamadas a gente que puede contratarte · lunes a domingo"],
       ["Acciones cerradas en Apuestas Escalables", String(esc), "Meta: ≥ 3 por semana"],
       ["Acciones cerradas en Trabajo / Salario", String(com), "(al día)"],
       ["Acciones cerradas en Salud y Cuerpo + Hogar y Trámites", String(saludHogar), ""]
@@ -3980,14 +3985,14 @@
       var mData = loadMetas();
       var nProp = countMetasSemana(mData, "propuesta", lunes);
       var nSeg = mData.seguidores[lunes];
-      var txtAv = "Revisión del viernes: Motor " + motorSemana + " de " + MOTOR_META +
+      var txtAv = "Revisión del viernes: Apuestas Escalables " + motorSemana + " de " + MOTOR_META +
         " · Propuestas enviadas " + nProp +
         " · Seguidores nuevos " + (nSeg != null && nSeg !== "" ? nSeg : "(anótalos abajo)") + ".";
       if (motorSemana < MOTOR_META) {
         var faltan = MOTOR_META - motorSemana;
         txtAv += " Te " + (faltan === 1 ? "falta 1" : "faltan " + faltan) + " para la meta; quedan hoy, sábado y domingo.";
       } else {
-        txtAv += " ¡Meta del motor cumplida!";
+        txtAv += " ¡Meta de Apuestas Escalables cumplida!";
       }
       if (escSemana === 0) txtAv += " Aún no cierras ninguna Apuesta Escalable esta semana.";
       alerta.textContent = txtAv;
@@ -4094,7 +4099,7 @@
     if (n >= MOTOR_META) resto = " ✅ meta cumplida";
     else if (quedan <= 1) resto = " · queda hoy";
     else resto = " · quedan " + quedan + " días";
-    txt.textContent = "🚀 Motor: " + n + " de " + MOTOR_META + resto;
+    txt.textContent = "🚀 Apuestas Escalables: " + n + " de " + MOTOR_META + resto;
     document.getElementById("motorLinea").classList.toggle("cumplida", n >= MOTOR_META);
     document.getElementById("btnMotorDeshacer").disabled = n === 0;
   }
