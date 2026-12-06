@@ -1093,6 +1093,69 @@
       white-space: nowrap;
       text-align: right;
     }
+    .motor-linea {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      margin: -4px 0 8px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--accent);
+    }
+    .motor-linea.cumplida .motor-txt { color: var(--done-text); }
+    .motor-btn {
+      height: 30px;
+      min-width: 40px;
+      padding: 0 10px;
+      border: none;
+      border-radius: 999px;
+      background: var(--accent-2);
+      color: #fff;
+      font-size: 0.85rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .motor-btn.motor-undo {
+      min-width: 32px;
+      padding: 0 8px;
+      background: var(--btn-secondary);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .motor-btn:disabled { opacity: 0.4; cursor: default; }
+    .viernes-fila {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .viernes-fila .viernes-lab {
+      flex: 1;
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+    .viernes-fila .viernes-num {
+      font-size: 1.15rem;
+      font-weight: 800;
+      color: var(--accent);
+      min-width: 28px;
+      text-align: center;
+    }
+    .viernes-fila input {
+      width: 90px;
+      height: 40px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0 10px;
+      font-size: 0.95rem;
+    }
+    .motor-lista {
+      margin: 8px 0 0;
+      padding-left: 18px;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
     .hidden { display: none !important; }
   </style>
 </head>
@@ -1102,6 +1165,11 @@
       <h1>Instrumento diario</h1>
       <p class="meta" id="fechaHoy"></p>
       <p class="counter" id="contador">Llevas 0 de 30</p>
+      <div class="motor-linea" id="motorLinea">
+        <span class="motor-txt" id="motorTxt">🚀 Motor: 0 de 2</span>
+        <button type="button" class="motor-btn" id="btnMotorMas" aria-label="Sumar un mensaje o llamada a alguien que puede contratarte">+1</button>
+        <button type="button" class="motor-btn motor-undo" id="btnMotorDeshacer" aria-label="Deshacer el último +1">↶</button>
+      </div>
     </header>
 
     <div class="mode-tabs" role="tablist" aria-label="Vista">
@@ -1250,6 +1318,29 @@
         <p class="ind-sub">Se calcula solo, con lo que ya marcaste en los últimos 7 días.</p>
         <p class="ind-alerta hidden" id="indAlerta" role="status"></p>
         <div class="ind-cards" id="indCards"></div>
+      </div>
+      <div class="ind-section" id="indViernes">
+        <h2>Revisión del viernes</h2>
+        <p class="ind-sub" id="viernesSemana">Los 3 números de la semana (lunes a domingo).</p>
+        <div class="viernes-fila">
+          <span class="viernes-lab">🚀 Motor: mensajes o llamadas a gente que puede contratarte (meta 2)</span>
+          <span class="viernes-num" id="viernesMotor">0</span>
+        </div>
+        <div class="viernes-fila">
+          <span class="viernes-lab">📨 Propuestas enviadas</span>
+          <span class="viernes-num" id="viernesPropuestas">0</span>
+          <button type="button" class="motor-btn" id="btnPropuestaMas" aria-label="Sumar una propuesta enviada">+1</button>
+          <button type="button" class="motor-btn motor-undo" id="btnPropuestaDeshacer" aria-label="Deshacer la última propuesta">↶</button>
+        </div>
+        <div class="viernes-fila">
+          <label class="viernes-lab" for="inputSeguidores">👥 Seguidores nuevos (los anotas tú)</label>
+          <input type="text" id="inputSeguidores" inputmode="numeric" />
+          <button type="button" class="motor-btn" id="btnGuardarSeguidores">Guardar</button>
+        </div>
+        <ul class="motor-lista" id="motorLista"></ul>
+        <div class="bitacora-actions">
+          <button type="button" class="btn-ind-export" id="btnExportarMetas" style="background: var(--btn-secondary); border: 1px solid var(--border); color: var(--text);">Exportar metas (CSV)</button>
+        </div>
       </div>
       <div class="ind-section">
         <h2>Bitácora de Resultados Reales</h2>
@@ -1416,6 +1507,9 @@
   var BUZON_KEY = "instrumentoDiario.buzon.v1";
   var BITACORA_KEY = "instrumentoDiario.bitacora.v1";
   var BITACORA_V2_KEY = "instrumentoDiario.bitacora.v2";
+  /* v24: clave nueva para el motor de la semana. No toca las claves anteriores. */
+  var METAS_KEY = "instrumentoDiario.metas.v1";
+  var MOTOR_META = 2;
   var currentGroup = 0;
   var currentMode = "diario";
   var audioCtx = null;
@@ -3619,16 +3713,12 @@
     saveStore(store);
     var data = loadBuzon();
     var today = todayKey();
-    var cumplidos = 0;
-    for (var d = 0; d < 7; d++) {
-      var key = isoAddDays(today, -d);
-      if (diaCumplido(store.days[key])) cumplidos++;
-    }
+    var motorSemana = countMetasSemana(loadMetas(), "contacto", weekMonday(today));
     var esc = countCerradasMeta(data, "escalables", 7);
     var com = countCerradasMeta(data, "compromisos", 7);
     var saludHogar = countCerradasMeta(data, "salud_cuerpo", 7) + countCerradasMeta(data, "hogar", 7);
     var cards = [
-      ["Días cumplidos en Diario", cumplidos + " / 7", ""],
+      ["🚀 Motor de la semana (lunes a domingo)", motorSemana + " / " + MOTOR_META, "Mensajes o llamadas a gente que puede contratarte"],
       ["Acciones cerradas en Apuestas Escalables", String(esc), "Meta: ≥ 3 por semana"],
       ["Acciones cerradas en Trabajo / Salario", String(com), "(al día)"],
       ["Acciones cerradas en Salud y Cuerpo + Hogar y Trámites", String(saludHogar), ""]
@@ -3655,17 +3745,210 @@
       box.appendChild(card);
     }
     var alerta = document.getElementById("indAlerta");
-    var esDomingo = isoWeekdayMon1(today) === 7;
+    var esViernes = isoWeekdayMon1(today) === 5;
     var lunes = weekMonday(today);
     var escSemana = countCerradasMetaRango(data, "escalables", lunes, today);
-    if (esDomingo && escSemana === 0) {
-      alerta.textContent = "Aviso de rumbo: aún no has cerrado ninguna Apuesta Escalable esta semana. Dedica 90 min hoy a tus activos propios.";
+    if (esViernes) {
+      var mData = loadMetas();
+      var nProp = countMetasSemana(mData, "propuesta", lunes);
+      var nSeg = mData.seguidores[lunes];
+      var txtAv = "Revisión del viernes: Motor " + motorSemana + " de " + MOTOR_META +
+        " · Propuestas enviadas " + nProp +
+        " · Seguidores nuevos " + (nSeg != null && nSeg !== "" ? nSeg : "(anótalos abajo)") + ".";
+      if (motorSemana < MOTOR_META) {
+        var faltan = MOTOR_META - motorSemana;
+        txtAv += " Te " + (faltan === 1 ? "falta 1" : "faltan " + faltan) + " para la meta; quedan hoy, sábado y domingo.";
+      } else {
+        txtAv += " ¡Meta del motor cumplida!";
+      }
+      if (escSemana === 0) txtAv += " Aún no cierras ninguna Apuesta Escalable esta semana.";
+      alerta.textContent = txtAv;
       alerta.classList.remove("hidden");
     } else {
       alerta.textContent = "";
       alerta.classList.add("hidden");
     }
     renderBitacora();
+    renderViernes();
+  }
+
+  /* ===== v24: Motor de la semana y revisión del viernes ===== */
+  function loadMetas() {
+    var out = { version: 1, eventos: [], seguidores: {} };
+    try {
+      var raw = localStorage.getItem(METAS_KEY);
+      if (!raw) return out;
+      var data = JSON.parse(raw);
+      if (!data || typeof data !== "object") return out;
+      for (var k in data) {
+        if (Object.prototype.hasOwnProperty.call(data, k)) out[k] = data[k];
+      }
+      if (!Array.isArray(out.eventos)) out.eventos = [];
+      if (!out.seguidores || typeof out.seguidores !== "object") out.seguidores = {};
+      return out;
+    } catch (e) {
+      return out;
+    }
+  }
+
+  function saveMetas(data) {
+    localStorage.setItem(METAS_KEY, JSON.stringify(data));
+  }
+
+  function eventosSemana(data, tipo, lunes) {
+    var domingo = isoAddDays(lunes, 6);
+    var out = [];
+    for (var i = 0; i < data.eventos.length; i++) {
+      var ev = data.eventos[i];
+      if (!ev || ev.tipo !== tipo || !validFecha(ev.fecha)) continue;
+      if (ev.fecha >= lunes && ev.fecha <= domingo) out.push(ev);
+    }
+    return out;
+  }
+
+  function countMetasSemana(data, tipo, lunes) {
+    return eventosSemana(data, tipo, lunes).length;
+  }
+
+  function sumarMeta(tipo) {
+    var pregunta = tipo === "contacto"
+      ? "¿Con quién hablaste o a quién le escribiste? (una línea)"
+      : "¿A quién le enviaste la propuesta? (una línea)";
+    var quien = window.prompt(pregunta, "");
+    if (quien === null) return;
+    quien = String(quien).replace(/[\r\n]+/g, " ").trim().slice(0, 120);
+    var data = loadMetas();
+    data.eventos.push({
+      id: "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      tipo: tipo,
+      fecha: todayKey(),
+      hora: nowTime(),
+      quien: quien,
+      timestamp: new Date().toISOString()
+    });
+    saveMetas(data);
+    if (tipo === "contacto") {
+      var n = countMetasSemana(data, "contacto", weekMonday(todayKey()));
+      if (n === MOTOR_META) celebrateMotor();
+      else playMark();
+    } else {
+      playMark();
+    }
+    refreshMetasUI();
+  }
+
+  function deshacerMeta(tipo) {
+    var data = loadMetas();
+    var lunes = weekMonday(todayKey());
+    var lista = eventosSemana(data, tipo, lunes);
+    if (!lista.length) return;
+    var ultimo = lista[lista.length - 1];
+    var nombre = ultimo.quien ? " (" + ultimo.quien + ")" : "";
+    if (!window.confirm("¿Deshacer el último +1" + nombre + "?")) return;
+    data.eventos = data.eventos.filter(function (ev) { return ev !== ultimo && !(ev && ultimo.id && ev.id === ultimo.id); });
+    saveMetas(data);
+    playUnmark();
+    refreshMetasUI();
+  }
+
+  function celebrateMotor() {
+    try { celebrateDiario("block"); } catch (e) { playMark(); }
+  }
+
+  function renderMotorLinea() {
+    var txt = document.getElementById("motorTxt");
+    if (!txt) return;
+    var today = todayKey();
+    var lunes = weekMonday(today);
+    var n = countMetasSemana(loadMetas(), "contacto", lunes);
+    var quedan = 8 - isoWeekdayMon1(today);
+    var resto;
+    if (n >= MOTOR_META) resto = " ✅ meta cumplida";
+    else if (quedan <= 1) resto = " · queda hoy";
+    else resto = " · quedan " + quedan + " días";
+    txt.textContent = "🚀 Motor: " + n + " de " + MOTOR_META + resto;
+    document.getElementById("motorLinea").classList.toggle("cumplida", n >= MOTOR_META);
+    document.getElementById("btnMotorDeshacer").disabled = n === 0;
+  }
+
+  function renderViernes() {
+    var sec = document.getElementById("indViernes");
+    if (!sec) return;
+    var data = loadMetas();
+    var lunes = weekMonday(todayKey());
+    document.getElementById("viernesSemana").textContent =
+      "Los 3 números de esta semana (" + formatSemanaRango(lunes) + "). Se miran el viernes.";
+    var contactos = eventosSemana(data, "contacto", lunes);
+    var propuestas = eventosSemana(data, "propuesta", lunes);
+    document.getElementById("viernesMotor").textContent = String(contactos.length);
+    document.getElementById("viernesPropuestas").textContent = String(propuestas.length);
+    document.getElementById("btnPropuestaDeshacer").disabled = propuestas.length === 0;
+    var seg = data.seguidores[lunes];
+    document.getElementById("inputSeguidores").value = seg != null ? String(seg) : "";
+    var ul = document.getElementById("motorLista");
+    ul.innerHTML = "";
+    var todos = contactos.concat(propuestas).sort(function (a, b) {
+      var ka = a.fecha + " " + (a.hora || ""), kb = b.fecha + " " + (b.hora || "");
+      return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
+    for (var i = 0; i < todos.length; i++) {
+      var li = document.createElement("li");
+      var ev = todos[i];
+      li.textContent = (formatFechaCorta(ev.fecha) || ev.fecha) + " · " +
+        (ev.tipo === "contacto" ? "🚀 " : "📨 ") + (ev.quien || "(sin nombre)");
+      ul.appendChild(li);
+    }
+  }
+
+  function guardarSeguidores() {
+    var el = document.getElementById("inputSeguidores");
+    var raw = String(el.value || "").trim().replace(/\./g, "").replace(/\s/g, "");
+    var data = loadMetas();
+    var lunes = weekMonday(todayKey());
+    if (!raw) {
+      delete data.seguidores[lunes];
+    } else {
+      var n = Number(raw.replace(",", "."));
+      data.seguidores[lunes] = isFinite(n) ? n : raw;
+    }
+    saveMetas(data);
+    playMark();
+    refreshMetasUI();
+  }
+
+  function refreshMetasUI() {
+    renderMotorLinea();
+    if (currentMode === "indicadores") renderIndicadores();
+  }
+
+  function exportMetasCsv() {
+    var data = loadMetas();
+    var lines = ["fecha,hora,tipo,detalle"];
+    var evs = data.eventos.slice().sort(function (a, b) {
+      var ka = (a.fecha || "") + " " + (a.hora || ""), kb = (b.fecha || "") + " " + (b.hora || "");
+      return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
+    var rows = [];
+    for (var i = 0; i < evs.length; i++) {
+      var ev = evs[i];
+      rows.push([ev.fecha || "", ev.hora || "", ev.tipo === "contacto" ? "motor_contacto" : "propuesta_enviada", ev.quien || ""]);
+    }
+    var semanas = Object.keys(data.seguidores).sort();
+    for (var s2 = 0; s2 < semanas.length; s2++) {
+      rows.push([semanas[s2], "", "seguidores_nuevos_semana", data.seguidores[semanas[s2]]]);
+    }
+    if (Array.isArray(data.peso)) {
+      for (var p = 0; p < data.peso.length; p++) {
+        if (data.peso[p] && validFecha(data.peso[p].fecha)) rows.push([data.peso[p].fecha, "", "peso_kg", data.peso[p].kg]);
+      }
+    }
+    rows.sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; });
+    for (var r = 0; r < rows.length; r++) {
+      lines.push(rows[r].map(csvEscape).join(","));
+    }
+    var csv = "\uFEFF" + lines.join("\r\n");
+    var blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    downloadBlob(blob, "metas-" + todayKey() + ".csv");
   }
 
   function weekMonday(iso) {
@@ -3991,6 +4274,7 @@
       ensureToday(store);
       saveStore(store);
       document.getElementById("fechaHoy").textContent = formatFechaES(key);
+      renderMotorLinea();
       if (currentMode === "diario") {
         renderList(store, key);
         updateCounter(store, key);
@@ -4092,6 +4376,13 @@
     document.getElementById("btnGuardarBitacora").addEventListener("click", guardarBitacora);
     document.getElementById("btnExportarBitacora").addEventListener("click", exportBitacoraCsv);
     document.getElementById("btnExportarBitacoraAnterior").addEventListener("click", exportBitacoraAnteriorCsv);
+    document.getElementById("btnMotorMas").addEventListener("click", function () { sumarMeta("contacto"); });
+    document.getElementById("btnMotorDeshacer").addEventListener("click", function () { deshacerMeta("contacto"); });
+    document.getElementById("btnPropuestaMas").addEventListener("click", function () { sumarMeta("propuesta"); });
+    document.getElementById("btnPropuestaDeshacer").addEventListener("click", function () { deshacerMeta("propuesta"); });
+    document.getElementById("btnGuardarSeguidores").addEventListener("click", guardarSeguidores);
+    document.getElementById("btnExportarMetas").addEventListener("click", exportMetasCsv);
+    renderMotorLinea();
 
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState === "visible") refreshIfNewDay();
