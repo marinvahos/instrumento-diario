@@ -1169,6 +1169,39 @@
       cursor: pointer;
       vertical-align: middle;
     }
+    .view-diario .row {
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+    }
+    .row.esperanza:not(.done) { opacity: 0.55; }
+    .row.esperanza .label { color: var(--muted); }
+    .esperanza-tag {
+      margin-left: 6px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--btn-secondary);
+      border: 1px solid var(--border);
+      font-size: 0.68rem;
+      font-weight: 700;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .diario-toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(20px + var(--safe-bottom));
+      transform: translateX(-50%);
+      max-width: 360px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 0.85rem;
+      font-weight: 600;
+      text-align: center;
+      z-index: 50;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.2);
+    }
     .hidden { display: none !important; }
   </style>
 </head>
@@ -2012,9 +2045,89 @@
     }
   }
 
+  /* v26: tareas de esperanza. Siguen marcables, pero no cuentan en el total ni en los bloques. */
+  function esperanzaSet() {
+    var e = loadPrefs().esperanza || {};
+    var out = {};
+    for (var k in e) {
+      if (Object.prototype.hasOwnProperty.call(e, k) && e[k]) out[k] = true;
+    }
+    return out;
+  }
+
+  function totalActivas() {
+    var e = esperanzaSet();
+    var n = 0;
+    for (var i = 1; i <= 30; i++) if (!e[String(i)]) n++;
+    return n;
+  }
+
+  function textoContador(day) {
+    var e = esperanzaSet();
+    var hechas = 0, extra = 0;
+    for (var i = 1; i <= 30; i++) {
+      var t = day && day.tasks && day.tasks[String(i)];
+      if (!t || !t.hecha) continue;
+      if (e[String(i)]) extra++;
+      else hechas++;
+    }
+    var txt = "Llevas " + hechas + " de " + totalActivas();
+    if (extra > 0) txt += " · ✨ +" + extra;
+    return txt;
+  }
+
+  function toggleEsperanza(num) {
+    var prefs = loadPrefs();
+    var k = String(num);
+    var ahora;
+    if (prefs.esperanza[k]) {
+      delete prefs.esperanza[k];
+      ahora = false;
+    } else {
+      prefs.esperanza[k] = true;
+      ahora = true;
+    }
+    savePrefs(prefs);
+    try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) { /* ignore */ }
+    var nombre = tasksParaMostrar()[num - 1] || "";
+    showToastDiario(ahora
+      ? "✨ «" + nombre + "» quedó como esperanza: no cuenta en el total."
+      : "«" + nombre + "» vuelve a contar en el total.");
+    var store = loadStore();
+    var dateKey = ensureToday(store);
+    renderList(store, dateKey);
+    updateCounter(store, dateKey);
+  }
+
+  var toastTimer = null;
+  var lpSuppressHasta = 0;
+  /* Tras una pulsación larga, se ignora el clic que llega al soltar el dedo. */
+  document.addEventListener("pointerup", function () {
+    if (lpSuppressHasta === Infinity) lpSuppressHasta = Date.now() + 400;
+  }, true);
+  document.addEventListener("pointercancel", function () {
+    if (lpSuppressHasta === Infinity) lpSuppressHasta = Date.now() + 400;
+  }, true);
+  function showToastDiario(msg) {
+    var el = document.getElementById("diarioToast");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "diarioToast";
+      el.className = "diario-toast";
+      el.setAttribute("role", "status");
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.classList.remove("hidden");
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.add("hidden"); toastTimer = null; }, 2800);
+  }
+
   function rangoCompleto(day, from, to) {
     if (!day || !day.tasks) return false;
+    var esp = esperanzaSet();
     for (var i = from; i <= to; i++) {
+      if (esp[String(i)]) continue;
       var t = day.tasks[String(i)];
       if (!t || !t.hecha) return false;
     }
@@ -2100,7 +2213,8 @@
     if (kind === "day") {
       var msg = document.createElement("div");
       msg.className = "celebra-msg";
-      msg.textContent = "¡30 de 30! Día completo";
+      var totalDia = totalActivas();
+      msg.textContent = "¡" + totalDia + " de " + totalDia + "! Día completo";
       overlay.appendChild(msg);
     }
     if (!reduce) {
@@ -2197,14 +2311,14 @@
       var store = loadStore();
       var dateKey = ensureToday(store);
       var day = store.days[dateKey];
-      contador.textContent = "Llevas " + countDone(day) + " de 30";
+      contador.textContent = textoContador(day);
     }
   }
 
   function updateCounter(store, dateKey) {
     if (currentMode !== "diario") return;
     var day = store.days[dateKey];
-    document.getElementById("contador").textContent = "Llevas " + countDone(day) + " de 30";
+    document.getElementById("contador").textContent = textoContador(day);
   }
 
   function setMode(mode) {
@@ -2245,8 +2359,9 @@
 
   function makeDiarioRow(day, num, names, emojis) {
     var task = day.tasks[String(num)] || { hecha: false, hora: null };
+    var esEsperanza = !!esperanzaSet()[String(num)];
     var row = document.createElement("div");
-    row.className = "row" + (task.hecha ? " done" : "");
+    row.className = "row" + (task.hecha ? " done" : "") + (esEsperanza ? " esperanza" : "");
     row.setAttribute("role", "listitem");
     row.setAttribute("data-num", String(num));
     row.setAttribute("aria-pressed", task.hecha ? "true" : "false");
@@ -2263,6 +2378,12 @@
     var label = document.createElement("div");
     label.className = "label";
     label.textContent = num + ". " + (names[num - 1] || "");
+    if (esEsperanza) {
+      var tag = document.createElement("span");
+      tag.className = "esperanza-tag";
+      tag.textContent = "✨ esperanza";
+      label.appendChild(tag);
+    }
 
     var check = document.createElement("div");
     check.className = "check";
@@ -2273,8 +2394,41 @@
     row.appendChild(label);
     row.appendChild(check);
 
+    /* Pulsación larga (0,6 s) = marcar/desmarcar como esperanza. Toque normal = marcar la tarea. */
+    var lpTimer = null, lpFired = false, lpX = 0, lpY = 0;
+    function lpCancel() {
+      if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
+    }
+    row.addEventListener("pointerdown", function (ev) {
+      if (ev.button != null && ev.button !== 0) return;
+      lpFired = false;
+      lpX = ev.clientX; lpY = ev.clientY;
+      lpCancel();
+      lpTimer = setTimeout(function () {
+        lpTimer = null;
+        lpFired = true;
+        lpSuppressHasta = Infinity;
+        toggleEsperanza(num);
+      }, 600);
+    });
+    row.addEventListener("pointermove", function (ev) {
+      if (!lpTimer) return;
+      if (Math.abs(ev.clientX - lpX) > 10 || Math.abs(ev.clientY - lpY) > 10) lpCancel();
+    });
+    row.addEventListener("pointerup", lpCancel);
+    row.addEventListener("pointercancel", lpCancel);
+    row.addEventListener("pointerleave", lpCancel);
+    row.addEventListener("contextmenu", function (ev) { ev.preventDefault(); });
     row.addEventListener("click", (function (n) {
-      return function () { toggleTask(n); };
+      return function (ev) {
+        if (lpFired || Date.now() < lpSuppressHasta) {
+          lpFired = false;
+          lpSuppressHasta = 0;
+          if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+          return;
+        }
+        toggleTask(n);
+      };
     })(num));
     return row;
   }
