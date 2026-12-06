@@ -1156,6 +1156,19 @@
       font-size: 0.78rem;
       color: var(--muted);
     }
+    .ciudad-btn {
+      margin-left: 6px;
+      height: 26px;
+      padding: 0 10px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--accent);
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+      vertical-align: middle;
+    }
     .hidden { display: none !important; }
   </style>
 </head>
@@ -1163,7 +1176,7 @@
   <div class="app">
     <header>
       <h1>Instrumento diario</h1>
-      <p class="meta" id="fechaHoy"></p>
+      <p class="meta"><span id="fechaHoy"></span><button type="button" class="ciudad-btn" id="btnCiudad" aria-label="Cambiar de ciudad">📍 Medellín</button></p>
       <p class="counter" id="contador">Llevas 0 de 30</p>
       <div class="motor-linea" id="motorLinea">
         <span class="motor-txt" id="motorTxt">🚀 Motor: 0 de 2</span>
@@ -1346,6 +1359,10 @@
         <h2>Bitácora de Resultados Reales</h2>
         <p class="ind-sub">Cinco números concretos, guardados con la fecha de hoy.</p>
         <form class="bitacora-form" id="formBitacora" action="javascript:void(0)">
+          <label for="bitPeso">
+            <span class="bit-lab-row"><span class="bit-lab-name">Peso (kg)</span><span class="bit-meta">Meta: 82</span></span>
+            <input type="text" id="bitPeso" inputmode="decimal" />
+          </label>
           <label for="bitGrasa">
             <span class="bit-lab-row"><span class="bit-lab-name">% Grasa corporal</span><span class="bit-meta">Meta: 16% – 17%</span></span>
             <input type="text" id="bitGrasa" inputmode="decimal" />
@@ -1510,6 +1527,62 @@
   /* v24: clave nueva para el motor de la semana. No toca las claves anteriores. */
   var METAS_KEY = "instrumentoDiario.metas.v1";
   var MOTOR_META = 2;
+  /* v25: preferencias (ciudad). Clave nueva. */
+  var PREFS_KEY = "instrumentoDiario.prefs.v1";
+  var TEXTOS_CIUDAD = {
+    medellin: { 22: "Gym Bodytech 6 PM" },
+    bogota: { 21: "Pasear la perra antes de moverme", 22: "Moverse 20 min cerca de casa" }
+  };
+
+  function loadPrefs() {
+    var out = { version: 1, ciudad: "medellin", esperanza: {} };
+    try {
+      var raw = localStorage.getItem(PREFS_KEY);
+      if (!raw) return out;
+      var data = JSON.parse(raw);
+      if (!data || typeof data !== "object") return out;
+      for (var k in data) {
+        if (Object.prototype.hasOwnProperty.call(data, k)) out[k] = data[k];
+      }
+      if (out.ciudad !== "bogota" && out.ciudad !== "medellin") out.ciudad = "medellin";
+      if (!out.esperanza || typeof out.esperanza !== "object") out.esperanza = {};
+      return out;
+    } catch (e) {
+      return out;
+    }
+  }
+
+  function savePrefs(prefs) {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  }
+
+  /* Solo cambia el texto que se ve. Los números de tarea, el historial y el CSV siguen con TASKS. */
+  function tasksParaMostrar() {
+    var names = TASKS.slice();
+    var over = TEXTOS_CIUDAD[loadPrefs().ciudad] || {};
+    for (var k in over) {
+      if (Object.prototype.hasOwnProperty.call(over, k)) names[Number(k) - 1] = over[k];
+    }
+    return names;
+  }
+
+  function renderCiudadBtn() {
+    var btn = document.getElementById("btnCiudad");
+    if (!btn) return;
+    btn.textContent = loadPrefs().ciudad === "bogota" ? "📍 Bogotá" : "📍 Medellín";
+  }
+
+  function toggleCiudad() {
+    var prefs = loadPrefs();
+    prefs.ciudad = prefs.ciudad === "bogota" ? "medellin" : "bogota";
+    savePrefs(prefs);
+    renderCiudadBtn();
+    if (currentMode === "diario") {
+      var store = loadStore();
+      var dateKey = ensureToday(store);
+      renderList(store, dateKey);
+    }
+  }
   var currentGroup = 0;
   var currentMode = "diario";
   var audioCtx = null;
@@ -2220,8 +2293,9 @@
     var tabs = document.getElementById("diarioTabs");
     if (tabs) tabs.classList.remove("hidden");
     var start = currentGroup * 10;
+    var NAMES = tasksParaMostrar();
     for (var i = 0; i < 10; i++) {
-      lista.appendChild(makeDiarioRow(day, start + i + 1, TASKS, TASK_EMOJIS));
+      lista.appendChild(makeDiarioRow(day, start + i + 1, NAMES, TASK_EMOJIS));
     }
   }
 
@@ -4122,10 +4196,35 @@
     return null;
   }
 
+  function pesoDeFecha(metas, fecha) {
+    if (!Array.isArray(metas.peso)) return null;
+    for (var i = 0; i < metas.peso.length; i++) {
+      if (metas.peso[i] && metas.peso[i].fecha === fecha) return metas.peso[i].kg;
+    }
+    return null;
+  }
+
+  function guardarPeso(raw) {
+    var metas = loadMetas();
+    if (!Array.isArray(metas.peso)) metas.peso = [];
+    var today = todayKey();
+    metas.peso = metas.peso.filter(function (r) { return r && r.fecha !== today; });
+    var s = String(raw == null ? "" : raw).trim();
+    if (s) {
+      var n = parseDecimal(s);
+      metas.peso.push({ fecha: today, kg: n == null ? s : n });
+    }
+    saveMetas(metas);
+  }
+
   function renderBitacora() {
     var today = todayKey();
     var data = loadBitacoraV2();
     var cur = registroDeFecha(data, today) || {};
+    var metasB = loadMetas();
+    var pesoHoy = pesoDeFecha(metasB, today);
+    var elPeso = document.getElementById("bitPeso");
+    if (elPeso) elPeso.value = pesoHoy == null ? "" : String(pesoHoy).replace(".", ",");
     var campos = bitacoraCamposV2();
     for (var i = 0; i < campos.length; i++) {
       var el = document.getElementById(campos[i][1]);
@@ -4134,7 +4233,7 @@
     var wrapAnt = document.getElementById("bitacoraAnteriorWrap");
     if (bitacoraV1TieneDatos()) wrapAnt.classList.remove("hidden");
     else wrapAnt.classList.add("hidden");
-    var headers = ["Fecha", "% Grasa", "Ahorro", "Ingresos", "Patrimonio", "Exceso"];
+    var headers = ["Fecha", "Peso", "% Grasa", "Ahorro", "Ingresos", "Patrimonio", "Exceso"];
     var keys = ["grasa", "ahorro", "ingresos", "patrimonio", "cajas"];
     var tabla = document.getElementById("tablaBitacora");
     var vacia = document.getElementById("bitacoraVacia");
@@ -4167,6 +4266,11 @@
       var td0 = document.createElement("td");
       td0.textContent = formatFechaCorta(rec.fecha) || rec.fecha;
       tr.appendChild(td0);
+      var tdP = document.createElement("td");
+      tdP.className = "num";
+      var pk = pesoDeFecha(metasB, rec.fecha);
+      tdP.textContent = pk == null || pk === "" ? "—" : String(pk).replace(".", ",");
+      tr.appendChild(tdP);
       for (var k = 0; k < keys.length; k++) {
         var td = document.createElement("td");
         td.className = "num";
@@ -4180,6 +4284,8 @@
 
   function guardarBitacora() {
     var today = todayKey();
+    var elPesoG = document.getElementById("bitPeso");
+    if (elPesoG) guardarPeso(elPesoG.value);
     var data = loadBitacoraV2();
     var rec = { fecha: today };
     var campos = bitacoraCamposV2();
@@ -4383,6 +4489,8 @@
     document.getElementById("btnGuardarSeguidores").addEventListener("click", guardarSeguidores);
     document.getElementById("btnExportarMetas").addEventListener("click", exportMetasCsv);
     renderMotorLinea();
+    renderCiudadBtn();
+    document.getElementById("btnCiudad").addEventListener("click", toggleCiudad);
 
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState === "visible") refreshIfNewDay();
