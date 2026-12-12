@@ -1443,10 +1443,10 @@
   var TASKS = [
     "Levantarse",
     "El ritual del agua",
+    "Pasear la perra",
     "Escribir las 3 páginas de la mañana",
     "Tender la cama",
     "Café",
-    "Pasear la perra",
     "Desayuno",
     "Medicamentos",
     "Cepillarse los dientes",
@@ -1476,10 +1476,10 @@
   var TASK_EMOJIS = [
     "☀️",
     "💧",
+    "🐕",
     "📓",
     "🛏️",
     "☕",
-    "🐕",
     "🍳",
     "💊",
     "🪥",
@@ -1753,6 +1753,8 @@
       }
     }
     var out = { tasks: tasks, v13Original: original };
+    /* v28: la tabla V13_A_V12 usa la numeración anterior; si el almacén ya está en orden v28, reasignar. */
+    if (ordenActualV28) out.tasks = remapTasksV28(out.tasks);
     var keep = Object.keys(day);
     for (var j = 0; j < keep.length; j++) {
       var key = keep[j];
@@ -1762,7 +1764,10 @@
     return out;
   }
 
+  var ordenActualV28 = false;
+
   function migrateStoreDays(store) {
+    ordenActualV28 = !!(store && store.ordenTareas === "v28");
     if (!store || !store.days) return store;
     var dates = Object.keys(store.days);
     for (var i = 0; i < dates.length; i++) {
@@ -1772,21 +1777,102 @@
     return store;
   }
 
+
+  /* v28: "Pasear la perra" pasa al puesto 3, justo después de "El ritual del agua".
+     Antes (v14–v27): 3 escribir, 4 tender, 5 café, 6 perra.
+     Ahora (v28):    3 perra, 4 escribir, 5 tender, 6 café.
+     Los registros guardan cada tarea por su número, así que los datos viejos se
+     reasignan UNA sola vez. La marca de migración va en la misma clave que los datos,
+     para que nunca se reasignen dos veces. */
+  var ORDEN_V28_NUEVO_DE_VIEJO = { "3": "4", "4": "5", "5": "6", "6": "3" };
+
+  function remapNumV28(n) {
+    var k = String(n);
+    return ORDEN_V28_NUEVO_DE_VIEJO[k] || k;
+  }
+
+  function remapTasksV28(tasks) {
+    if (!tasks || typeof tasks !== "object") return tasks;
+    var out = {};
+    var keys = Object.keys(tasks);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      out[/^\d+$/.test(k) ? remapNumV28(k) : k] = tasks[k];
+    }
+    return out;
+  }
+
+  function remapDayV28(day) {
+    /* Un día v13 sin convertir se deja como está: migrateV13Day lo convierte después
+       y aplica esta reasignación si el almacén ya está en orden v28. */
+    if (!day || typeof day !== "object" || isV13Day(day)) return day;
+    if (day.tasks) day.tasks = remapTasksV28(day.tasks);
+    return day;
+  }
+
+  function migrateOrdenV28(store) {
+    if (!store || store.ordenTareas === "v28") return false;
+    if (store.days) {
+      var dates = Object.keys(store.days);
+      for (var i = 0; i < dates.length; i++) {
+        store.days[dates[i]] = remapDayV28(store.days[dates[i]]);
+      }
+    }
+    if (Array.isArray(store.events)) {
+      for (var e = 0; e < store.events.length; e++) {
+        var ev = store.events[e];
+        if (ev && ev.tarea_numero != null && ev.tarea_numero !== "") {
+          var nn = remapNumV28(ev.tarea_numero);
+          ev.tarea_numero = typeof ev.tarea_numero === "number" ? Number(nn) : nn;
+        }
+      }
+    }
+    store.ordenTareas = "v28";
+    return true;
+  }
+
+  function migratePrefsOrdenV28() {
+    /* Tareas de esperanza (v26): se guardan por número de tarea. */
+    try {
+      var raw = localStorage.getItem(PREFS_KEY);
+      var data = raw ? JSON.parse(raw) : null;
+      if (!data || typeof data !== "object") data = { version: 1, ciudad: "medellin", esperanza: {} };
+      if (data.ordenTareas === "v28") return;
+      if (data.esperanza && typeof data.esperanza === "object") {
+        var ne = {};
+        var keys = Object.keys(data.esperanza);
+        for (var i = 0; i < keys.length; i++) {
+          var k = keys[i];
+          ne[/^\d+$/.test(k) ? remapNumV28(k) : k] = data.esperanza[k];
+        }
+        data.esperanza = ne;
+      }
+      data.ordenTareas = "v28";
+      localStorage.setItem(PREFS_KEY, JSON.stringify(data));
+    } catch (e) { /* ignore */ }
+  }
+
   function loadStore() {
     try {
+      migratePrefsOrdenV28();
       var raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return { days: {}, events: [], lastDate: null };
+      if (!raw) return { days: {}, events: [], lastDate: null, ordenTareas: "v28" };
       var data = JSON.parse(raw);
       if (!data.days) data.days = {};
       if (!data.events) data.events = [];
       migrateStoreDays(data);
+      if (migrateOrdenV28(data)) {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e2) { /* ignore */ }
+      }
       return data;
     } catch (e) {
-      return { days: {}, events: [], lastDate: null };
+      return { days: {}, events: [], lastDate: null, ordenTareas: "v28" };
     }
   }
 
   function saveStore(store) {
+    /* v28: nunca guardar un almacén sin la marca de orden, o se reasignaría otra vez. */
+    if (store && !store.ordenTareas) store.ordenTareas = "v28";
     localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
   }
 
@@ -1795,6 +1881,7 @@
     if (!store.days[key]) {
       store.days[key] = emptyDay();
     } else if (isV13Day(store.days[key])) {
+      ordenActualV28 = store.ordenTareas === "v28";
       store.days[key] = migrateV13Day(store.days[key]);
     }
     store.lastDate = key;
