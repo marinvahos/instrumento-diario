@@ -467,6 +467,27 @@
       color: var(--text);
       border: 1px solid var(--border) !important;
     }
+
+    /* v29: alarmas del reloj y copia de seguridad */
+    .ajustes { margin-top: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 0 12px; }
+    .ajustes > summary { cursor: pointer; font-weight: 700; color: var(--accent); padding: 14px 0; min-height: 44px; list-style: none; }
+    .ajustes > summary::-webkit-details-marker { display: none; }
+    .ajustes[open] > summary { border-bottom: 1px solid var(--border); }
+    .ajustes-cuerpo { padding: 10px 0 14px; }
+    .ajustes-cuerpo h2 { font-size: 1rem; margin: 14px 0 6px; color: var(--accent); }
+    .alarma-card { border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin: 8px 0; background: var(--bg); }
+    .alarma-card h3 { font-size: 0.95rem; margin: 0 0 8px; color: var(--text); }
+    .alarma-hora { font-size: 1.6rem; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); min-height: 48px; }
+    .alarma-dias { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
+    .alarma-dia { position: relative; }
+    .alarma-dia input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+    .alarma-dia span { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-weight: 700; font-size: 0.9rem; }
+    .alarma-dia input:checked + span { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .alarma-estado { font-size: 0.75rem; color: var(--muted); margin: 6px 0 0; }
+    .ajustes-btn { display: block; width: 100%; min-height: 48px; margin: 8px 0; border: 0; border-radius: 10px; padding: 10px 12px; font-size: 1rem; font-weight: 600; background: var(--accent-2); color: #fff; cursor: pointer; }
+    .ajustes-btn.sec { background: var(--btn-secondary); color: var(--text); border: 1px solid var(--border); }
+    .ajustes-area { width: 100%; min-height: 90px; box-sizing: border-box; font-size: 0.8rem; border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: var(--surface); color: var(--text); }
+    .ajustes-file { width: 100%; margin: 8px 0; font-size: 0.9rem; }
     .hint {
       margin-top: 10px;
       font-size: 0.75rem;
@@ -1241,6 +1262,30 @@
         <button type="button" class="btn-reset" id="btnReiniciar">Empezar de nuevo</button>
       </div>
       <p class="hint">Tus marcas se guardan en este celular. Un día nuevo empieza limpio solo.</p>
+
+      <details class="ajustes" id="ajustesDetalle">
+        <summary>⏰ Alarmas y copia de seguridad</summary>
+        <div class="ajustes-cuerpo">
+          <h2>Alarmas del Reloj</h2>
+          <p class="hint" id="alarmasNota" style="text-align:left"></p>
+          <div id="alarmasLista"></div>
+          <button type="button" class="ajustes-btn sec" id="btnVerAlarmas">Ver mis alarmas en el Reloj</button>
+          <p class="hint" style="text-align:left">Cada vez que tocas «Guardar en el reloj», el Reloj crea una alarma nueva. Si cambias una hora, borra la anterior en el Reloj con el botón de arriba.</p>
+
+          <h2>Copia de seguridad de mis datos</h2>
+          <p class="hint" style="text-align:left">Guarda todo lo que tienes aquí (tareas marcadas, buzón, metas, bitácora). Sirve para pasar tus datos de una app a otra.</p>
+          <button type="button" class="ajustes-btn" id="btnCopiaGuardar">Guardar copia en un archivo</button>
+          <button type="button" class="ajustes-btn sec" id="btnCopiaMostrar">Mostrar la copia como texto (para copiar)</button>
+          <textarea class="ajustes-area hidden" id="copiaTexto" readonly aria-label="Copia de seguridad como texto"></textarea>
+          <button type="button" class="ajustes-btn sec hidden" id="btnCopiaCopiar">Copiar el texto</button>
+          <h2>Restaurar una copia</h2>
+          <p class="hint" style="text-align:left">Elige el archivo de la copia, o pega aquí el texto. Esto reemplaza los datos de este celular por los de la copia.</p>
+          <input type="file" class="ajustes-file" id="copiaArchivo" />
+          <textarea class="ajustes-area" id="copiaPegar" placeholder="O pega aquí el texto de la copia" aria-label="Pegar copia de seguridad"></textarea>
+          <button type="button" class="ajustes-btn" id="btnCopiaRestaurar">Restaurar copia</button>
+          <p class="hint" id="copiaEstado" style="text-align:left"></p>
+        </div>
+      </details>
     </div>
 
     <div id="viewBuzon" class="view-buzon hidden">
@@ -3971,6 +4016,17 @@
   }
 
   function downloadBlob(blob, filename) {
+    /* v29: en la app de Android (WebView) los blobs no se descargan solos; la app los guarda en Descargas. */
+    if (window.AndroidAlarmas && typeof window.AndroidAlarmas.guardarArchivo === "function") {
+      var fr = new FileReader();
+      fr.onload = function () {
+        var ok = false;
+        try { ok = window.AndroidAlarmas.guardarArchivo(filename, String(fr.result)); } catch (e) { ok = false; }
+        showToastDiario(ok ? "Guardado en Descargas: " + filename : "No pude guardar el archivo");
+      };
+      fr.readAsText(blob);
+      return;
+    }
     var url = URL.createObjectURL(blob);
     var a = document.createElement("a");
     a.href = url;
@@ -4639,6 +4695,219 @@
     }
   }
 
+
+  /* v29: alarmas del Reloj (solo en la app de Android) y copia de seguridad. No toca las claves ni las tareas anteriores. */
+  var ALARMAS_KEY = "instrumentoDiario.alarmas.v1";
+  var RESPALDO_PREVIO_KEY = "respaldoPrevio.instrumentoDiario";
+  var DIAS_ALARMA = [[2, "L", "Lunes"], [3, "M", "Martes"], [4, "X", "Miércoles"], [5, "J", "Jueves"], [6, "V", "Viernes"], [7, "S", "Sábado"], [1, "D", "Domingo"]];
+  var ALARMAS_DEF = {
+    buzon: { label: "Buzón", hora: "19:00", dias: [1, 2, 3, 4, 5, 6, 7], enviada: "" },
+    tareas: { label: "Tareas diarias", hora: "07:00", dias: [1, 2, 3, 4, 5, 6, 7], enviada: "" }
+  };
+
+  function alarmasNativas() {
+    return window.AndroidAlarmas && typeof window.AndroidAlarmas.setAlarm === "function" ? window.AndroidAlarmas : null;
+  }
+
+  function loadAlarmas() {
+    var out = {};
+    var saved = {};
+    try { saved = JSON.parse(localStorage.getItem(ALARMAS_KEY) || "{}") || {}; } catch (e) { saved = {}; }
+    ["buzon", "tareas"].forEach(function (k) {
+      var d = ALARMAS_DEF[k];
+      var s = saved[k] || {};
+      var hora = /^([01]\d|2[0-3]):[0-5]\d$/.test(s.hora || "") ? s.hora : d.hora;
+      var dias = Array.isArray(s.dias) ? s.dias.filter(function (n) { return n >= 1 && n <= 7; }) : d.dias.slice();
+      out[k] = { label: d.label, hora: hora, dias: dias, enviada: typeof s.enviada === "string" ? s.enviada : "" };
+    });
+    return out;
+  }
+
+  function saveAlarmas(data) {
+    try { localStorage.setItem(ALARMAS_KEY, JSON.stringify(data)); } catch (e) { /* ignore */ }
+  }
+
+  function renderAlarmas() {
+    var data = loadAlarmas();
+    var cont = document.getElementById("alarmasLista");
+    var nota = document.getElementById("alarmasNota");
+    nota.textContent = alarmasNativas()
+      ? "Elige la hora y los días, y toca «Guardar en el reloj». Queda una alarma de verdad en el Reloj de tu celular, que se repite."
+      : "Las alarmas del Reloj solo funcionan en la app de Android de Instrumento diario. Aquí no se pueden crear.";
+    cont.innerHTML = "";
+    ["buzon", "tareas"].forEach(function (k) {
+      var a = data[k];
+      var card = document.createElement("div");
+      card.className = "alarma-card";
+      var h = document.createElement("h3");
+      h.textContent = a.label;
+      card.appendChild(h);
+      var t = document.createElement("input");
+      t.type = "time";
+      t.className = "alarma-hora";
+      t.value = a.hora;
+      t.setAttribute("aria-label", "Hora de la alarma " + a.label);
+      card.appendChild(t);
+      var dd = document.createElement("div");
+      dd.className = "alarma-dias";
+      var checks = [];
+      DIAS_ALARMA.forEach(function (d) {
+        var lab = document.createElement("label");
+        lab.className = "alarma-dia";
+        var c = document.createElement("input");
+        c.type = "checkbox";
+        c.checked = a.dias.indexOf(d[0]) !== -1;
+        c.setAttribute("aria-label", d[2]);
+        var sp = document.createElement("span");
+        sp.textContent = d[1];
+        lab.appendChild(c);
+        lab.appendChild(sp);
+        dd.appendChild(lab);
+        checks.push([d[0], c]);
+      });
+      card.appendChild(dd);
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ajustes-btn";
+      btn.textContent = "Guardar en el reloj";
+      card.appendChild(btn);
+      var est = document.createElement("p");
+      est.className = "alarma-estado";
+      est.textContent = a.enviada ? "Última vez enviada al Reloj: " + a.enviada : "Todavía no la has enviado al Reloj.";
+      card.appendChild(est);
+
+      function leer() {
+        var all = loadAlarmas();
+        all[k].hora = t.value || all[k].hora;
+        all[k].dias = checks.filter(function (x) { return x[1].checked; }).map(function (x) { return x[0]; });
+        return all;
+      }
+      t.addEventListener("change", function () { saveAlarmas(leer()); });
+      checks.forEach(function (x) { x[1].addEventListener("change", function () { saveAlarmas(leer()); }); });
+      btn.addEventListener("click", function () {
+        var all = leer();
+        saveAlarmas(all);
+        var al = all[k];
+        if (!al.dias.length) { showToastDiario("Elige al menos un día"); return; }
+        var nat = alarmasNativas();
+        if (!nat) { showToastDiario("Las alarmas del Reloj solo funcionan en la app de Android."); return; }
+        var hm = al.hora.split(":");
+        var ok = false;
+        try { ok = nat.setAlarm(al.label, parseInt(hm[0], 10), parseInt(hm[1], 10), al.dias.join(",")); } catch (e) { ok = false; }
+        if (ok) {
+          var n = new Date();
+          var pad = function (x) { return (x < 10 ? "0" : "") + x; };
+          al.enviada = pad(n.getDate()) + "/" + pad(n.getMonth() + 1) + " " + pad(n.getHours()) + ":" + pad(n.getMinutes());
+          saveAlarmas(all);
+          est.textContent = "Última vez enviada al Reloj: " + al.enviada;
+          showToastDiario("Alarma «" + al.label + "» guardada en el Reloj a las " + al.hora);
+        } else {
+          showToastDiario("No pude crear la alarma. Ábrela a mano en el Reloj.");
+        }
+      });
+      cont.appendChild(card);
+    });
+  }
+
+  function verAlarmasReloj() {
+    var nat = alarmasNativas();
+    if (!nat) { showToastDiario("Las alarmas del Reloj solo funcionan en la app de Android."); return; }
+    try { nat.mostrarAlarmas(); } catch (e) { showToastDiario("No pude abrir el Reloj."); }
+  }
+
+  function armarCopia() {
+    var claves = {};
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (k && k.indexOf("instrumentoDiario.") === 0) claves[k] = localStorage.getItem(k);
+    }
+    return JSON.stringify({ app: "instrumento-diario", tipo: "copia-completa", version: 29, fecha: new Date().toISOString(), claves: claves });
+  }
+
+  function estadoCopia(msg) { document.getElementById("copiaEstado").textContent = msg; }
+
+  function guardarCopiaArchivo() {
+    var texto = armarCopia();
+    var filename = "copia-instrumento-diario-" + todayKey() + ".json";
+    var blob = new Blob([texto], { type: "application/json" });
+    if (!window.AndroidAlarmas && navigator.share && navigator.canShare) {
+      try {
+        var file = new File([blob], filename, { type: "application/json" });
+        if (navigator.canShare({ files: [file] })) {
+          navigator.share({ files: [file], title: "Copia Instrumento diario" }).catch(function () { downloadBlob(blob, filename); });
+          return;
+        }
+      } catch (e) { /* sigue */ }
+    }
+    downloadBlob(blob, filename);
+  }
+
+  function mostrarCopiaTexto() {
+    var ta = document.getElementById("copiaTexto");
+    ta.value = armarCopia();
+    ta.classList.remove("hidden");
+    document.getElementById("btnCopiaCopiar").classList.remove("hidden");
+    ta.focus();
+    ta.select();
+  }
+
+  function copiarCopiaTexto() {
+    var ta = document.getElementById("copiaTexto");
+    ta.focus();
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    if (ok) { showToastDiario("Copiado. Pégalo en la otra app."); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(ta.value).then(function () { showToastDiario("Copiado. Pégalo en la otra app."); }, function () { showToastDiario("No pude copiar. Mantén pulsado el texto y elige Copiar."); });
+    } else {
+      showToastDiario("No pude copiar. Mantén pulsado el texto y elige Copiar.");
+    }
+  }
+
+  var restaurarListo = false;
+  var restaurarTimer = null;
+
+  function restaurarDesdeTexto(texto) {
+    var obj;
+    try { obj = JSON.parse(texto); } catch (e) { obj = null; }
+    if (!obj || obj.app !== "instrumento-diario" || !obj.claves || typeof obj.claves !== "object") {
+      estadoCopia("Ese texto no es una copia del Instrumento diario. No cambié nada.");
+      return;
+    }
+    var keys = Object.keys(obj.claves).filter(function (k) { return k.indexOf("instrumentoDiario.") === 0 && typeof obj.claves[k] === "string"; });
+    if (!keys.length) { estadoCopia("La copia está vacía. No cambié nada."); return; }
+    try { localStorage.setItem(RESPALDO_PREVIO_KEY, armarCopia()); } catch (e) { /* ignore */ }
+    keys.forEach(function (k) { localStorage.setItem(k, obj.claves[k]); });
+    estadoCopia("Listo: restauré " + keys.length + " grupos de datos. Recargando…");
+    showToastDiario("Copia restaurada");
+    setTimeout(function () { window.location.reload(); }, 900);
+  }
+
+  function restaurarCopia() {
+    var btn = document.getElementById("btnCopiaRestaurar");
+    var archivo = document.getElementById("copiaArchivo").files[0];
+    var pegado = document.getElementById("copiaPegar").value.trim();
+    if (!archivo && !pegado) { estadoCopia("Elige un archivo o pega el texto de la copia."); return; }
+    if (!restaurarListo) {
+      restaurarListo = true;
+      btn.textContent = "Toca otra vez para confirmar (reemplaza tus datos)";
+      restaurarTimer = setTimeout(function () { restaurarListo = false; btn.textContent = "Restaurar copia"; }, 5000);
+      return;
+    }
+    restaurarListo = false;
+    clearTimeout(restaurarTimer);
+    btn.textContent = "Restaurar copia";
+    if (archivo) {
+      var fr = new FileReader();
+      fr.onload = function () { restaurarDesdeTexto(String(fr.result)); };
+      fr.onerror = function () { estadoCopia("No pude leer el archivo."); };
+      fr.readAsText(archivo);
+    } else {
+      restaurarDesdeTexto(pegado);
+    }
+  }
+
   function init() {
     var store = loadStore();
     var dateKey = ensureToday(store);
@@ -4666,6 +4935,12 @@
       })(buttons[i]));
     }
     document.getElementById("btnExportar").addEventListener("click", exportCsv);
+    renderAlarmas();
+    document.getElementById("btnVerAlarmas").addEventListener("click", verAlarmasReloj);
+    document.getElementById("btnCopiaGuardar").addEventListener("click", guardarCopiaArchivo);
+    document.getElementById("btnCopiaMostrar").addEventListener("click", mostrarCopiaTexto);
+    document.getElementById("btnCopiaCopiar").addEventListener("click", copiarCopiaTexto);
+    document.getElementById("btnCopiaRestaurar").addEventListener("click", restaurarCopia);
     document.getElementById("btnReiniciar").addEventListener("click", resetToday);
     document.getElementById("btnExportarBuzon").addEventListener("click", exportBuzonCsv);
     document.getElementById("btnAgregar").addEventListener("click", addBuzonItem);

@@ -1,5 +1,5 @@
-/* Instrumento diario — service worker v28 (network-first for HTML) */
-const CACHE = 'instrumento-diario-v28';
+/* Instrumento diario — service worker v29 (network-first for HTML) */
+const CACHE = 'instrumento-diario-v29';
 const ASSETS = [
   './',
   './index.html',
