@@ -500,6 +500,15 @@
     .alarma-tarea .ajustes-btn { margin: 6px 0; min-height: 46px; }
     .alarma-tarea .alarma-fila { display: flex; gap: 8px; }
     .alarma-tarea .alarma-fila .ajustes-btn { flex: 1; }
+
+    /* v31: alarmas propias en la app nativa */
+    .alarma-permisos { border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin: 8px 0; background: var(--bg); font-size: 0.82rem; color: var(--text); }
+    .alarma-permisos.ok { border-color: var(--accent-2); }
+    .alarma-permisos.falta { border-color: #d97706; }
+    .alarma-permisos .perm-titulo { font-weight: 700; margin: 0 0 4px; }
+    .alarma-permisos .perm-fila { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0 0; }
+    .alarma-permisos .perm-btn { flex-shrink: 0; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font-size: 0.78rem; font-weight: 700; cursor: pointer; }
+    .alarma-permisos .perm-btn.sec { background: var(--btn-secondary); color: var(--text); border: 1px solid var(--border); }
     .hint {
       margin-top: 10px;
       font-size: 0.75rem;
@@ -1278,12 +1287,15 @@
       <details class="ajustes" id="ajustesDetalle">
         <summary>⏰ Alarmas y copia de seguridad</summary>
         <div class="ajustes-cuerpo">
-          <h2>Alarmas del Reloj</h2>
+          <h2 id="alarmasTitulo">Alarmas del Reloj</h2>
           <p class="hint" style="text-align:left">Cada tarea de la lista tiene su propio ⏰ a la derecha: tócalo para ponerle su hora y sus días. Aquí abajo está la alarma del Buzón.</p>
           <p class="hint" id="alarmasNota" style="text-align:left"></p>
+          <div id="alarmasPermisos"></div>
+          <button type="button" class="ajustes-btn sec hidden" id="btnProbarAlarma">Probar alarma en 10 s</button>
+          <p class="hint hidden" id="alarmasPruebaEstado" style="text-align:left"></p>
           <div id="alarmasLista"></div>
           <button type="button" class="ajustes-btn sec" id="btnVerAlarmas">Ver mis alarmas en el Reloj</button>
-          <p class="hint" style="text-align:left">Cada vez que tocas «Guardar en el reloj», el Reloj crea una alarma nueva. Si cambias una hora, borra la anterior en el Reloj con el botón de arriba.</p>
+          <p class="hint" id="alarmasPie" style="text-align:left">Cada vez que tocas «Guardar en el reloj», el Reloj crea una alarma nueva. Si cambias una hora, borra la anterior en el Reloj con el botón de arriba.</p>
 
           <h2>Copia de seguridad de mis datos</h2>
           <p class="hint" style="text-align:left">Guarda todo lo que tienes aquí (tareas marcadas, buzón, metas, bitácora). Sirve para pasar tus datos de una app a otra.</p>
@@ -4710,16 +4722,231 @@
   }
 
 
-  /* v29: alarmas del Reloj (solo en la app de Android) y copia de seguridad. No toca las claves ni las tareas anteriores. */
+  /* v29-v31: alarmas nativas propias (app Android v2+) con respaldo compatible para v1 y copia de seguridad. No toca las claves ni las tareas anteriores. */
   var ALARMAS_KEY = "instrumentoDiario.alarmas.v1";
   var RESPALDO_PREVIO_KEY = "respaldoPrevio.instrumentoDiario";
   var DIAS_ALARMA = [[2, "L", "Lunes"], [3, "M", "Martes"], [4, "X", "Miércoles"], [5, "J", "Jueves"], [6, "V", "Viernes"], [7, "S", "Sábado"], [1, "D", "Domingo"]];
   var ALARMAS_DEF = {
     buzon: { label: "Buzón", hora: "19:00", dias: [1, 2, 3, 4, 5, 6, 7], enviada: "" }
   };
+  var _alarmasMigradas = false;
+  var _alarmasListenersListos = false;
+
+  function alarmasPropias() {
+    return window.AndroidAlarmas && typeof window.AndroidAlarmas.upsertAlarm === "function" ? window.AndroidAlarmas : null;
+  }
 
   function alarmasNativas() {
     return window.AndroidAlarmas && typeof window.AndroidAlarmas.setAlarm === "function" ? window.AndroidAlarmas : null;
+  }
+
+  function parseJsonSafe(raw, fallback) {
+    if (raw && typeof raw === "object") return raw;
+    try { return JSON.parse(raw || ""); } catch (e) { return fallback; }
+  }
+
+  function formatearProximoDisparo(ms) {
+    if (!ms || ms <= 0) return "";
+    var d = new Date(ms);
+    var now = new Date();
+    var pad = function (x) { return (x < 10 ? "0" : "") + x; };
+    var hm = pad(d.getHours()) + ":" + pad(d.getMinutes());
+    var hoy = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    var diaD = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    var diffDias = Math.round((diaD - hoy) / 86400000);
+    if (diffDias === 0) return "hoy " + hm;
+    if (diffDias === 1) return "mañana " + hm;
+    var nombresDia = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+    return nombresDia[d.getDay()] + " " + pad(d.getDate()) + "/" + pad(d.getMonth() + 1) + " " + hm;
+  }
+
+  function formatearHoraSeg(ms) {
+    var d = new Date(ms);
+    var pad = function (x) { return (x < 10 ? "0" : "") + x; };
+    return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+  }
+
+  function marcaTiempoCorta() {
+    var n = new Date();
+    var pad = function (x) { return (x < 10 ? "0" : "") + x; };
+    return pad(n.getDate()) + "/" + pad(n.getMonth() + 1) + " " + pad(n.getHours()) + ":" + pad(n.getMinutes());
+  }
+
+  function leerPermisosNativos() {
+    var nat = alarmasPropias();
+    if (!nat || typeof nat.checkPermissions !== "function") return null;
+    try { return parseJsonSafe(nat.checkPermissions(), null); } catch (e) { return null; }
+  }
+
+  function faltantesCriticosPerm(perms) {
+    if (!perms) return [];
+    var f = [];
+    if (perms.notifications === false) f.push("notificaciones");
+    if (perms.exactAlarms === false) f.push("alarmas exactas");
+    if (perms.fullScreenIntent === false) f.push("pantalla completa");
+    return f;
+  }
+
+  function obtenerMapaAlarmasNativas() {
+    var nat = alarmasPropias();
+    var mapa = {};
+    if (!nat || typeof nat.listAlarms !== "function") return mapa;
+    var arr = [];
+    try { arr = parseJsonSafe(nat.listAlarms(), []) || []; } catch (e) { arr = []; }
+    if (Array.isArray(arr)) {
+      arr.forEach(function (a) {
+        if (a && a.id) mapa[String(a.id)] = a;
+      });
+    }
+    return mapa;
+  }
+
+  function diasIguales(a, b) {
+    var sa = (a || []).slice().sort(function (x, y) { return x - y; }).join(",");
+    var sb = (b || []).slice().sort(function (x, y) { return x - y; }).join(",");
+    return sa === sb;
+  }
+
+  function renderEstadoPermisos() {
+    var cont = document.getElementById("alarmasPermisos");
+    if (!cont) return;
+    var nat = alarmasPropias();
+    if (!nat) { cont.innerHTML = ""; return; }
+    var perms = leerPermisosNativos();
+    if (!perms) { cont.innerHTML = ""; return; }
+    var faltan = faltantesCriticosPerm(perms);
+    cont.innerHTML = "";
+    var box = document.createElement("div");
+    box.className = "alarma-permisos " + (faltan.length ? "falta" : "ok");
+    var tit = document.createElement("p");
+    tit.className = "perm-titulo";
+    tit.textContent = faltan.length
+      ? "Faltan permisos para que las alarmas suenen y se vean bien:"
+      : "Permisos de alarma listos.";
+    box.appendChild(tit);
+
+    function agregarFila(texto, labelBtn, fn, sec) {
+      var fila = document.createElement("div");
+      fila.className = "perm-fila";
+      var sp = document.createElement("span");
+      sp.textContent = texto;
+      fila.appendChild(sp);
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "perm-btn" + (sec ? " sec" : "");
+      b.textContent = labelBtn;
+      b.addEventListener("click", function () {
+        try { fn(); } catch (e) { showToastDiario("No pude abrir los ajustes."); }
+      });
+      fila.appendChild(b);
+      box.appendChild(fila);
+    }
+
+    if (perms.notifications === false) {
+      agregarFila("Notificaciones desactivadas", "Permitir", function () { nat.requestNotificationPermission(); }, false);
+    }
+    if (perms.exactAlarms === false) {
+      agregarFila("Alarmas exactas desactivadas", "Activar", function () { nat.openExactAlarmSettings(); }, false);
+    }
+    if (perms.fullScreenIntent === false) {
+      agregarFila("Pantalla completa de alarma desactivada", "Activar", function () { nat.openFullScreenIntentSettings(); }, false);
+    }
+    if (perms.ignoringBatteryOptimizations === false) {
+      agregarFila("Ahorro de batería activo (Samsung puede frenar la app)", "Sin restricción", function () { nat.openBatterySettings(); }, true);
+    }
+    cont.appendChild(box);
+  }
+
+  function sincronizarAlarmasExistentes() {
+    var nat = alarmasPropias();
+    if (!nat || _alarmasMigradas) return 0;
+    _alarmasMigradas = true;
+    var existentes = obtenerMapaAlarmasNativas();
+    var sincronizadas = 0;
+
+    // Migrar Buzón solo si el usuario ya la había guardado/enviado antes
+    var rawBuzon = {};
+    try { rawBuzon = JSON.parse(localStorage.getItem(ALARMAS_KEY) || "{}") || {}; } catch (e) { rawBuzon = {}; }
+    if (rawBuzon.buzon && rawBuzon.buzon.enviada && /^([01]\d|2[0-3]):[0-5]\d$/.test(rawBuzon.buzon.hora || "")) {
+      var db = Array.isArray(rawBuzon.buzon.dias) ? rawBuzon.buzon.dias.filter(function (n) { return n >= 1 && n <= 7; }) : [1, 2, 3, 4, 5, 6, 7];
+      if (db.length) {
+        var hmb = rawBuzon.buzon.hora.split(":");
+        var nb = existentes.buzon;
+        var yaIgualB = nb && nb.enabled && nb.hour === parseInt(hmb[0], 10) && nb.minute === parseInt(hmb[1], 10) && diasIguales(nb.days, db);
+        if (!yaIgualB) {
+          try {
+            var rb = parseJsonSafe(nat.upsertAlarm("buzon", "Buzón", parseInt(hmb[0], 10), parseInt(hmb[1], 10), db.join(","), true), null);
+            if (rb && rb.ok) sincronizadas++;
+          } catch (e) { /* ignore */ }
+        }
+      }
+    }
+
+    // Migrar alarmas por tarea guardadas previamente
+    var tareas = loadAlarmasTareas();
+    Object.keys(tareas).forEach(function (key) {
+      var a = tareas[key];
+      if (!a || !a.dias || !a.dias.length) return;
+      var id = "tarea_" + key;
+      var hm = a.hora.split(":");
+      var h = parseInt(hm[0], 10);
+      var m = parseInt(hm[1], 10);
+      var label = a.label || ("Tarea " + key);
+      var na = existentes[id];
+      var yaIgual = na && na.enabled && na.hour === h && na.minute === m && diasIguales(na.days, a.dias);
+      if (!yaIgual) {
+        try {
+          var rt = parseJsonSafe(nat.upsertAlarm(id, label, h, m, a.dias.join(","), true), null);
+          if (rt && rt.ok) sincronizadas++;
+        } catch (e) { /* ignore */ }
+      }
+    });
+
+    if (sincronizadas > 0) {
+      var notaPrueba = document.getElementById("alarmasPruebaEstado");
+      if (notaPrueba) {
+        notaPrueba.classList.remove("hidden");
+        notaPrueba.textContent = "Sincronicé " + sincronizadas + (sincronizadas === 1 ? " alarma guardada" : " alarmas guardadas") + " con el sistema de alarmas propio de la app.";
+      }
+    }
+    return sincronizadas;
+  }
+
+  function probarAlarma10s() {
+    var nat = alarmasPropias();
+    var est = document.getElementById("alarmasPruebaEstado");
+    if (!nat || typeof nat.scheduleTestAlarm !== "function") {
+      showToastDiario("Actualiza la app nativa de Android para probar la alarma.");
+      return;
+    }
+    var res = null;
+    try { res = parseJsonSafe(nat.scheduleTestAlarm(10), null); } catch (e) { res = { ok: false, error: String(e) }; }
+    renderEstadoPermisos();
+    if (res && res.ok) {
+      var faltan = faltantesCriticosPerm(res.permissions);
+      var msg = "Prueba programada: sonará a las " + formatearHoraSeg(res.nextTriggerMs) + " (en ~10 s).";
+      if (faltan.length) msg += " Falta permiso de: " + faltan.join(", ") + ".";
+      if (est) { est.classList.remove("hidden"); est.textContent = msg; }
+      showToastDiario(msg);
+    } else {
+      var err = "No pude programar la prueba: " + ((res && res.error) ? res.error : "error desconocido");
+      if (est) { est.classList.remove("hidden"); est.textContent = err; }
+      showToastDiario(err);
+    }
+  }
+
+  function initListenersPermisos() {
+    if (_alarmasListenersListos) return;
+    _alarmasListenersListos = true;
+    window.__onAndroidAlarmasPermChange = function () { renderEstadoPermisos(); };
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden && alarmasPropias()) renderEstadoPermisos();
+    });
+    window.addEventListener("focus", function () {
+      if (alarmasPropias()) renderEstadoPermisos();
+    });
+    var btnPrueba = document.getElementById("btnProbarAlarma");
+    if (btnPrueba) btnPrueba.addEventListener("click", probarAlarma10s);
   }
 
   function loadAlarmas() {
@@ -4741,12 +4968,38 @@
   }
 
   function renderAlarmas() {
+    initListenersPermisos();
+    var propias = alarmasPropias();
+    if (propias) {
+      sincronizarAlarmasExistentes();
+    }
+    var mapaNativo = propias ? obtenerMapaAlarmasNativas() : {};
     var data = loadAlarmas();
     var cont = document.getElementById("alarmasLista");
     var nota = document.getElementById("alarmasNota");
-    nota.textContent = alarmasNativas()
-      ? "Elige la hora y los días, y toca «Guardar en el reloj». Queda una alarma de verdad en el Reloj de tu celular, que se repite."
-      : "Las alarmas del Reloj solo funcionan en la app de Android de Instrumento diario. Aquí no se pueden crear.";
+    var titulo = document.getElementById("alarmasTitulo");
+    var btnVer = document.getElementById("btnVerAlarmas");
+    var pie = document.getElementById("alarmasPie");
+    var btnPrueba = document.getElementById("btnProbarAlarma");
+
+    if (propias) {
+      if (titulo) titulo.textContent = "Alarmas de la app";
+      nota.textContent = "Las alarmas suenan y vibran directo desde Instrumento diario (sin depender del Reloj de Samsung). Editar una hora reemplaza la anterior sin duplicarla.";
+      if (btnVer) btnVer.classList.add("hidden");
+      if (pie) pie.classList.add("hidden");
+      if (btnPrueba) btnPrueba.classList.remove("hidden");
+      renderEstadoPermisos();
+    } else {
+      if (titulo) titulo.textContent = "Alarmas del Reloj";
+      nota.textContent = alarmasNativas()
+        ? "Elige la hora y los días, y toca «Guardar en el reloj». Queda una alarma de verdad en el Reloj de tu celular, que se repite."
+        : "Las alarmas solo funcionan en la app de Android de Instrumento diario. Aquí no se pueden crear.";
+      if (btnVer) btnVer.classList.remove("hidden");
+      if (pie) pie.classList.remove("hidden");
+      if (btnPrueba) btnPrueba.classList.add("hidden");
+      renderEstadoPermisos();
+    }
+
     cont.innerHTML = "";
     ["buzon"].forEach(function (k) {
       var a = data[k];
@@ -4782,11 +5035,29 @@
       var btn = document.createElement("button");
       btn.type = "button";
       btn.className = "ajustes-btn";
-      btn.textContent = "Guardar en el reloj";
+      btn.textContent = propias ? "Guardar alarma" : "Guardar en el reloj";
       card.appendChild(btn);
+
+      var btnQuitar = null;
+      if (propias) {
+        btnQuitar = document.createElement("button");
+        btnQuitar.type = "button";
+        btnQuitar.className = "ajustes-btn sec";
+        btnQuitar.textContent = "Desactivar alarma de Buzón";
+        btnQuitar.style.display = (mapaNativo[k] && mapaNativo[k].enabled) ? "" : "none";
+        card.appendChild(btnQuitar);
+      }
+
       var est = document.createElement("p");
       est.className = "alarma-estado";
-      est.textContent = a.enviada ? "Última vez enviada al Reloj: " + a.enviada : "Todavía no la has enviado al Reloj.";
+      if (propias) {
+        var nb = mapaNativo[k];
+        est.textContent = (nb && nb.enabled && nb.nextTriggerMs)
+          ? "Programada · próximo disparo: " + formatearProximoDisparo(nb.nextTriggerMs)
+          : "No está programada ahora.";
+      } else {
+        est.textContent = a.enviada ? "Última vez enviada al Reloj: " + a.enviada : "Todavía no la has enviado al Reloj.";
+      }
       card.appendChild(est);
 
       function leer() {
@@ -4802,15 +5073,38 @@
         saveAlarmas(all);
         var al = all[k];
         if (!al.dias.length) { showToastDiario("Elige al menos un día"); return; }
-        var nat = alarmasNativas();
-        if (!nat) { showToastDiario("Las alarmas del Reloj solo funcionan en la app de Android."); return; }
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(al.hora || "")) { showToastDiario("Elige una hora"); return; }
         var hm = al.hora.split(":");
+
+        var prop = alarmasPropias();
+        if (prop) {
+          var res = null;
+          try { res = parseJsonSafe(prop.upsertAlarm(k, al.label, parseInt(hm[0], 10), parseInt(hm[1], 10), al.dias.join(","), true), null); } catch (e) { res = { ok: false, error: String(e) }; }
+          renderEstadoPermisos();
+          if (res && res.ok) {
+            al.enviada = marcaTiempoCorta();
+            saveAlarmas(all);
+            var prox = formatearProximoDisparo(res.nextTriggerMs);
+            var faltan = faltantesCriticosPerm(res.permissions);
+            var txt = "Programada · próximo disparo: " + prox;
+            if (faltan.length) txt += " (falta permiso de: " + faltan.join(", ") + ")";
+            est.textContent = txt;
+            if (btnQuitar) btnQuitar.style.display = "";
+            showToastDiario("Alarma «" + al.label + "» programada (" + prox + ")" + (faltan.length ? ". Revisa permisos arriba." : ""));
+          } else {
+            var errMsg = "No pude programar la alarma: " + ((res && res.error) ? res.error : "error desconocido");
+            est.textContent = errMsg;
+            showToastDiario(errMsg);
+          }
+          return;
+        }
+
+        var nat = alarmasNativas();
+        if (!nat) { showToastDiario("Las alarmas solo funcionan en la app de Android."); return; }
         var ok = false;
         try { ok = nat.setAlarm(al.label, parseInt(hm[0], 10), parseInt(hm[1], 10), al.dias.join(",")); } catch (e) { ok = false; }
         if (ok) {
-          var n = new Date();
-          var pad = function (x) { return (x < 10 ? "0" : "") + x; };
-          al.enviada = pad(n.getDate()) + "/" + pad(n.getMonth() + 1) + " " + pad(n.getHours()) + ":" + pad(n.getMinutes());
+          al.enviada = marcaTiempoCorta();
           saveAlarmas(all);
           est.textContent = "Última vez enviada al Reloj: " + al.enviada;
           showToastDiario("Alarma «" + al.label + "» guardada en el Reloj a las " + al.hora);
@@ -4818,11 +5112,31 @@
           showToastDiario("No pude crear la alarma. Ábrela a mano en el Reloj.");
         }
       });
+
+      if (btnQuitar) {
+        btnQuitar.addEventListener("click", function () {
+          var prop = alarmasPropias();
+          if (!prop) return;
+          var res = null;
+          try { res = parseJsonSafe(prop.cancelAlarm(k), null); } catch (e) { res = { ok: false, error: String(e) }; }
+          if (res && res.ok) {
+            var all = loadAlarmas();
+            all[k].enviada = "";
+            saveAlarmas(all);
+            btnQuitar.style.display = "none";
+            est.textContent = "Alarma desactivada.";
+            showToastDiario("Alarma de Buzón desactivada.");
+          } else {
+            showToastDiario("No pude desactivar la alarma: " + ((res && res.error) ? res.error : "error"));
+          }
+        });
+      }
+
       cont.appendChild(card);
     });
   }
 
-  /* v30: una alarma del Reloj por cada tarea diaria. Clave nueva (empieza por instrumentoDiario. y por eso entra sola en la copia de seguridad).
+  /* v30-v31: una alarma por cada tarea diaria. Clave nueva (empieza por instrumentoDiario. y por eso entra sola en la copia de seguridad).
      Se guarda por número de tarea, igual que las marcas del día. */
   var ALARMAS_TAREAS_KEY = "instrumentoDiario.alarmasTareas.v1";
 
@@ -4894,6 +5208,8 @@
 
   function construirEditorAlarmaTarea(num, nombre, btnFila) {
     var key = String(num);
+    var natId = "tarea_" + key;
+    var propias = alarmasPropias();
     var actual = loadAlarmasTareas()[key];
     var ed = document.createElement("div");
     ed.className = "alarma-tarea";
@@ -4931,14 +5247,14 @@
     var guardar = document.createElement("button");
     guardar.type = "button";
     guardar.className = "ajustes-btn";
-    guardar.textContent = "Guardar en el reloj";
+    guardar.textContent = propias ? "Guardar alarma" : "Guardar en el reloj";
     ed.appendChild(guardar);
     var fila = document.createElement("div");
     fila.className = "alarma-fila";
     var quitar = document.createElement("button");
     quitar.type = "button";
     quitar.className = "ajustes-btn sec";
-    quitar.textContent = "Quitar de aquí";
+    quitar.textContent = propias ? "Quitar alarma" : "Quitar de aquí";
     quitar.style.display = actual ? "" : "none";
     fila.appendChild(quitar);
     var cerrar = document.createElement("button");
@@ -4949,9 +5265,21 @@
     ed.appendChild(fila);
     var est = document.createElement("p");
     est.className = "alarma-estado";
-    function pintarEstado() {
+    function pintarEstado(overrideMsg) {
+      if (overrideMsg) { est.textContent = overrideMsg; return; }
       var a = loadAlarmasTareas()[key];
-      if (!alarmasNativas()) est.textContent = "Las alarmas del Reloj solo funcionan en la app de Android. Aquí solo queda la hora guardada.";
+      if (alarmasPropias()) {
+        var na = obtenerMapaAlarmasNativas()[natId];
+        if (na && na.enabled && na.nextTriggerMs) {
+          est.textContent = "Programada · próximo disparo: " + formatearProximoDisparo(na.nextTriggerMs);
+        } else if (a) {
+          est.textContent = "Guardada aquí, pero falta activarla en el celular (toca «Guardar alarma»).";
+        } else {
+          est.textContent = "Todavía no has programado esta alarma.";
+        }
+        return;
+      }
+      if (!alarmasNativas()) est.textContent = "Las alarmas solo funcionan en la app de Android. Aquí solo queda la hora guardada.";
       else if (a && a.enviada) est.textContent = "Última vez enviada al Reloj: " + a.enviada + ". Si cambias la hora, borra la anterior en el Reloj (Ver mis alarmas en el Reloj, abajo del todo).";
       else est.textContent = "Todavía no la has enviado al Reloj.";
     }
@@ -4963,6 +5291,32 @@
       if (!dias.length) { showToastDiario("Elige al menos un día"); return; }
       var hora = t.value;
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(hora || "")) { showToastDiario("Elige una hora"); return; }
+      var hm = hora.split(":");
+
+      var prop = alarmasPropias();
+      if (prop) {
+        var res = null;
+        try { res = parseJsonSafe(prop.upsertAlarm(natId, nombre, parseInt(hm[0], 10), parseInt(hm[1], 10), dias.join(","), true), null); } catch (e) { res = { ok: false, error: String(e) }; }
+        renderEstadoPermisos();
+        if (res && res.ok) {
+          var allP = loadAlarmasTareas();
+          allP[key] = { label: nombre, hora: hora, dias: dias, enviada: marcaTiempoCorta() };
+          saveAlarmasTareas(allP);
+          pintarBotonAlarma(btnFila, num);
+          quitar.style.display = "";
+          var prox = formatearProximoDisparo(res.nextTriggerMs);
+          var faltan = faltantesCriticosPerm(res.permissions);
+          var msg = "Programada · próximo disparo: " + prox + (faltan.length ? " (falta permiso de: " + faltan.join(", ") + ")" : "");
+          pintarEstado(msg);
+          showToastDiario("Alarma «" + nombre + "» programada (" + prox + ")" + (faltan.length ? ". Revisa permisos en Alarmas." : ""));
+        } else {
+          var errMsg = "No pude programar la alarma: " + ((res && res.error) ? res.error : "error desconocido");
+          pintarEstado(errMsg);
+          showToastDiario(errMsg);
+        }
+        return;
+      }
+
       var all = loadAlarmasTareas();
       var prev = all[key];
       all[key] = { label: nombre, hora: hora, dias: dias, enviada: prev ? prev.enviada : "" };
@@ -4970,14 +5324,11 @@
       pintarBotonAlarma(btnFila, num);
       quitar.style.display = "";
       var nat = alarmasNativas();
-      if (!nat) { pintarEstado(); showToastDiario("Hora guardada (" + hora + "). El Reloj solo funciona en la app de Android."); return; }
-      var hm = hora.split(":");
+      if (!nat) { pintarEstado(); showToastDiario("Hora guardada (" + hora + "). Las alarmas solo suenan en la app de Android."); return; }
       var ok = false;
       try { ok = nat.setAlarm(nombre, parseInt(hm[0], 10), parseInt(hm[1], 10), dias.join(",")); } catch (e) { ok = false; }
       if (ok) {
-        var n = new Date();
-        var pad = function (x) { return (x < 10 ? "0" : "") + x; };
-        all[key].enviada = pad(n.getDate()) + "/" + pad(n.getMonth() + 1) + " " + pad(n.getHours()) + ":" + pad(n.getMinutes());
+        all[key].enviada = marcaTiempoCorta();
         saveAlarmasTareas(all);
         pintarEstado();
         showToastDiario("Alarma «" + nombre + "» guardada en el Reloj a las " + hora);
@@ -4987,12 +5338,23 @@
       }
     });
     quitar.addEventListener("click", function () {
+      var prop = alarmasPropias();
+      if (prop) {
+        var res = null;
+        try { res = parseJsonSafe(prop.cancelAlarm(natId), null); } catch (e) { res = { ok: false, error: String(e) }; }
+        if (!res || !res.ok) {
+          var errMsg = "No pude cancelar la alarma: " + ((res && res.error) ? res.error : "error desconocido");
+          pintarEstado(errMsg);
+          showToastDiario(errMsg);
+          return;
+        }
+      }
       var all = loadAlarmasTareas();
       delete all[key];
       saveAlarmasTareas(all);
       pintarBotonAlarma(btnFila, num);
       cerrarEditoresAlarma();
-      showToastDiario("Quité la hora de aquí. Si ya estaba en el Reloj, bórrala allá.");
+      showToastDiario(prop ? "Alarma cancelada." : "Quité la hora de aquí. Si ya estaba en el Reloj, bórrala allá.");
     });
     cerrar.addEventListener("click", cerrarEditoresAlarma);
     return ed;
