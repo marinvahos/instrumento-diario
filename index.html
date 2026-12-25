@@ -1257,7 +1257,7 @@
     <header>
       <h1>Instrumento diario</h1>
       <p class="meta"><span id="fechaHoy"></span><button type="button" class="ciudad-btn" id="btnCiudad" aria-label="Cambiar de ciudad">📍 Medellín</button></p>
-      <p class="counter" id="contador">Llevas 0 de 30</p>
+      <p class="counter" id="contador">Llevas 0 de 29</p>
       <div class="motor-linea" id="motorLinea">
         <span class="motor-txt" id="motorTxt">🚀 Apuestas Escalables: 0 de 2</span>
         <button type="button" class="motor-btn" id="btnMotorMas" aria-label="Sumar un mensaje o llamada a alguien que puede contratarte">+1</button>
@@ -1274,8 +1274,8 @@
     <div id="viewDiario" class="view-diario">
       <div class="tabs" id="diarioTabs" role="tablist">
         <button type="button" class="active" data-group="0" role="tab" aria-selected="true">1 a 10</button>
-        <button type="button" data-group="1" role="tab" aria-selected="false">11 a 20</button>
-        <button type="button" data-group="2" role="tab" aria-selected="false">21 a 30</button>
+        <button type="button" data-group="1" role="tab" aria-selected="false">11 a 19</button>
+        <button type="button" data-group="2" role="tab" aria-selected="false">20 a 29</button>
       </div>
       <div class="list" id="lista" role="list"></div>
       <div class="actions">
@@ -1525,7 +1525,6 @@
     "Almuerzo",
     "Arreglar cocina",
     "Trabajo",
-    "Llamar a mi mamá",
     "Lectura",
     "Estudio de música",
     "Estudio de medicina",
@@ -1558,7 +1557,6 @@
     "🍽️",
     "🧽",
     "💼",
-    "📞",
     "📖",
     "🎵",
     "🩺",
@@ -1597,7 +1595,7 @@
     "Lectura",
     "Estudio de medicina",
     "Escritura creativa",
-    "Llamar a mamá",
+    "",
     "Meditar"
   ];
 
@@ -1638,8 +1636,8 @@
   /* v25: preferencias (ciudad). Clave nueva. */
   var PREFS_KEY = "instrumentoDiario.prefs.v1";
   var TEXTOS_CIUDAD = {
-    medellin: { 22: "Gym Bodytech 6 PM" },
-    bogota: { 21: "Pasear la perra antes de moverme", 22: "Moverse 20 min cerca de casa" }
+    medellin: { 21: "Gym Bodytech 6 PM" },
+    bogota: { 20: "Pasear la perra antes de moverme", 21: "Moverse 20 min cerca de casa" }
   };
 
   function loadPrefs() {
@@ -1761,7 +1759,7 @@
 
   function emptyDay() {
     var tasks = {};
-    for (var i = 1; i <= 30; i++) {
+    for (var i = 1; i <= TOTAL_TAREAS; i++) {
       tasks[String(i)] = { hecha: false, hora: null };
     }
     return { tasks: tasks };
@@ -1825,6 +1823,8 @@
     var out = { tasks: tasks, v13Original: original };
     /* v28: la tabla V13_A_V12 usa la numeración anterior; si el almacén ya está en orden v28, reasignar. */
     if (ordenActualV28) out.tasks = remapTasksV28(out.tasks);
+    /* v32: si el almacén ya está en orden v32, quitar la tarea 15 y correr las siguientes. */
+    if (ordenActualV32) out.tasks = remapTasksV32(out.tasks);
     var keep = Object.keys(day);
     for (var j = 0; j < keep.length; j++) {
       var key = keep[j];
@@ -1835,9 +1835,11 @@
   }
 
   var ordenActualV28 = false;
+  var ordenActualV32 = false;
 
   function migrateStoreDays(store) {
-    ordenActualV28 = !!(store && store.ordenTareas === "v28");
+    ordenActualV28 = !!(store && (store.ordenTareas === "v28" || store.ordenTareas === "v32"));
+    ordenActualV32 = !!(store && store.ordenTareas === "v32");
     if (!store || !store.days) return store;
     var dates = Object.keys(store.days);
     for (var i = 0; i < dates.length; i++) {
@@ -1881,7 +1883,7 @@
   }
 
   function migrateOrdenV28(store) {
-    if (!store || store.ordenTareas === "v28") return false;
+    if (!store || store.ordenTareas === "v28" || store.ordenTareas === "v32") return false;
     if (store.days) {
       var dates = Object.keys(store.days);
       for (var i = 0; i < dates.length; i++) {
@@ -1901,13 +1903,156 @@
     return true;
   }
 
+  /* v32: se quita la tarea 15. Quedan 29 tareas.
+     Antes (v28–v31): 15 quitada, 16 Lectura, …, 30 Dormir.
+     Ahora (v32):     15 Lectura, …, 29 Dormir.
+     Todo lo que se guarda por número de tarea (marcas, eventos, esperanza y alarmas
+     por tarea) se reasigna UNA sola vez. La marca va en la misma clave que los datos. */
+  var TOTAL_TAREAS = 29;
+  var TAREA_QUITADA_V32 = 15;
+
+  function remapNumV32(n) {
+    var k = Number(n);
+    if (k === TAREA_QUITADA_V32) return null;
+    return k > TAREA_QUITADA_V32 ? String(k - 1) : String(k);
+  }
+
+  function remapTasksV32(tasks) {
+    if (!tasks || typeof tasks !== "object") return tasks;
+    var out = {};
+    var keys = Object.keys(tasks);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      if (!/^\d+$/.test(k)) { out[k] = tasks[k]; continue; }
+      var nn = remapNumV32(k);
+      if (nn !== null) out[nn] = tasks[k];
+    }
+    return out;
+  }
+
+  function migrateOrdenV32(store) {
+    if (!store || store.ordenTareas === "v32") return false;
+    if (store.days) {
+      var dates = Object.keys(store.days);
+      for (var i = 0; i < dates.length; i++) {
+        var day = store.days[dates[i]];
+        /* Un día v13 sin convertir se deja como está: migrateV13Day lo convierte después. */
+        if (!day || typeof day !== "object" || isV13Day(day)) continue;
+        if (day.tasks) day.tasks = remapTasksV32(day.tasks);
+      }
+    }
+    if (Array.isArray(store.events)) {
+      var evs = [];
+      for (var e = 0; e < store.events.length; e++) {
+        var ev = store.events[e];
+        if (ev && ev.tarea_numero != null && ev.tarea_numero !== "" && /^\d+$/.test(String(ev.tarea_numero))) {
+          var nn = remapNumV32(ev.tarea_numero);
+          if (nn === null) continue; /* eventos de la tarea quitada */
+          ev.tarea_numero = typeof ev.tarea_numero === "number" ? Number(nn) : nn;
+        }
+        evs.push(ev);
+      }
+      store.events = evs;
+    }
+    store.ordenTareas = "v32";
+    return true;
+  }
+
+  function migratePrefsOrdenV32() {
+    try {
+      var raw = localStorage.getItem(PREFS_KEY);
+      if (!raw) return;
+      var data = JSON.parse(raw);
+      if (!data || typeof data !== "object" || data.ordenTareas === "v32") return;
+      if (data.esperanza && typeof data.esperanza === "object") {
+        var ne = {};
+        var keys = Object.keys(data.esperanza);
+        for (var i = 0; i < keys.length; i++) {
+          var k = keys[i];
+          if (!/^\d+$/.test(k)) { ne[k] = data.esperanza[k]; continue; }
+          var nn = remapNumV32(k);
+          if (nn !== null) ne[nn] = data.esperanza[k];
+        }
+        data.esperanza = ne;
+      }
+      data.ordenTareas = "v32";
+      localStorage.setItem(PREFS_KEY, JSON.stringify(data));
+    } catch (e) { /* ignore */ }
+  }
+
+  /* Alarmas por tarea: se guardan por número. Si no se pueden mover todavía las alarmas
+     nativas (porque la página corre fuera de la app Android), queda pendiente y se
+     reintenta en cada arranque. Mientras tanto no se vuelve a crear la alarma de la tarea quitada. */
+  var PENDIENTE_ALARMAS_V32_KEY = "instrumentoDiario.alarmasTareas.pendienteNativasV32";
+
+  function migrateAlarmasTareasV32() {
+    try {
+      var raw = localStorage.getItem(ALARMAS_TAREAS_KEY);
+      var data = raw == null ? {} : JSON.parse(raw);
+      if (!data || typeof data !== "object" || data.ordenTareas === "v32") return;
+      var out = {};
+      var keys = Object.keys(data);
+      for (var i = 0; i < keys.length; i++) {
+        var k = keys[i];
+        if (!/^\d+$/.test(k)) { out[k] = data[k]; continue; }
+        var nn = remapNumV32(k);
+        if (nn !== null) out[nn] = data[k];
+      }
+      out.ordenTareas = "v32";
+      localStorage.setItem(ALARMAS_TAREAS_KEY, JSON.stringify(out));
+      localStorage.setItem(PENDIENTE_ALARMAS_V32_KEY, "1");
+    } catch (e) { /* ignore */ }
+  }
+
+  function pendienteAlarmasNativasV32() {
+    try { return localStorage.getItem(PENDIENTE_ALARMAS_V32_KEY) === "1"; } catch (e) { return false; }
+  }
+
+  /* Mueve en la app Android las alarmas nativas tarea_16..tarea_30 a tarea_15..tarea_29
+     y cancela tarea_15 (la tarea quitada). Usa una foto previa para poder repetirse sin daño. */
+  function migrarAlarmasNativasV32() {
+    if (!pendienteAlarmasNativasV32()) return;
+    var nat = alarmasPropias();
+    if (!nat || typeof nat.listAlarms !== "function" || typeof nat.cancelAlarm !== "function") return;
+    try {
+      var snapKey = PENDIENTE_ALARMAS_V32_KEY + ".foto";
+      var snapRaw = localStorage.getItem(snapKey);
+      var foto;
+      if (snapRaw) {
+        foto = JSON.parse(snapRaw);
+      } else {
+        foto = {};
+        var mapa = obtenerMapaAlarmasNativas();
+        Object.keys(mapa).forEach(function (id) {
+          var m = /^tarea_(\d+)$/.exec(id);
+          if (m) foto[m[1]] = mapa[id];
+        });
+        localStorage.setItem(snapKey, JSON.stringify(foto));
+      }
+      var nums = Object.keys(foto).map(Number).sort(function (a, b) { return a - b; });
+      /* primero cancelar las viejas que cambian de sitio o desaparecen */
+      for (var i = 0; i < nums.length; i++) {
+        if (nums[i] >= TAREA_QUITADA_V32) nat.cancelAlarm("tarea_" + nums[i]);
+      }
+      for (var j = 0; j < nums.length; j++) {
+        var n = nums[j];
+        if (n === TAREA_QUITADA_V32 || n < TAREA_QUITADA_V32) continue;
+        var a = foto[String(n)] || {};
+        var dias = Array.isArray(a.days) ? a.days.join(",") : "1,2,3,4,5,6,7";
+        nat.upsertAlarm("tarea_" + (n - 1), a.label || ("Tarea " + (n - 1)), Number(a.hour) || 0, Number(a.minute) || 0, dias, a.enabled !== false);
+      }
+      localStorage.removeItem(PENDIENTE_ALARMAS_V32_KEY);
+      localStorage.removeItem(snapKey);
+    } catch (e) { /* se reintenta en el próximo arranque */ }
+  }
+
   function migratePrefsOrdenV28() {
     /* Tareas de esperanza (v26): se guardan por número de tarea. */
     try {
       var raw = localStorage.getItem(PREFS_KEY);
       var data = raw ? JSON.parse(raw) : null;
       if (!data || typeof data !== "object") data = { version: 1, ciudad: "medellin", esperanza: {} };
-      if (data.ordenTareas === "v28") return;
+      if (data.ordenTareas === "v28" || data.ordenTareas === "v32") return;
       if (data.esperanza && typeof data.esperanza === "object") {
         var ne = {};
         var keys = Object.keys(data.esperanza);
@@ -1925,24 +2070,28 @@
   function loadStore() {
     try {
       migratePrefsOrdenV28();
+      migratePrefsOrdenV32();
+      migrateAlarmasTareasV32();
       var raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return { days: {}, events: [], lastDate: null, ordenTareas: "v28" };
+      if (!raw) return { days: {}, events: [], lastDate: null, ordenTareas: "v32" };
       var data = JSON.parse(raw);
       if (!data.days) data.days = {};
       if (!data.events) data.events = [];
       migrateStoreDays(data);
-      if (migrateOrdenV28(data)) {
+      var cambioOrden = migrateOrdenV28(data);
+      if (migrateOrdenV32(data)) cambioOrden = true;
+      if (cambioOrden) {
         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e2) { /* ignore */ }
       }
       return data;
     } catch (e) {
-      return { days: {}, events: [], lastDate: null, ordenTareas: "v28" };
+      return { days: {}, events: [], lastDate: null, ordenTareas: "v32" };
     }
   }
 
   function saveStore(store) {
     /* v28: nunca guardar un almacén sin la marca de orden, o se reasignaría otra vez. */
-    if (store && !store.ordenTareas) store.ordenTareas = "v28";
+    if (store && !store.ordenTareas) store.ordenTareas = "v32";
     localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
   }
 
@@ -1951,7 +2100,8 @@
     if (!store.days[key]) {
       store.days[key] = emptyDay();
     } else if (isV13Day(store.days[key])) {
-      ordenActualV28 = store.ordenTareas === "v28";
+      ordenActualV28 = store.ordenTareas === "v28" || store.ordenTareas === "v32";
+      ordenActualV32 = store.ordenTareas === "v32";
       store.days[key] = migrateV13Day(store.days[key]);
     }
     store.lastDate = key;
@@ -2220,14 +2370,14 @@
   function totalActivas() {
     var e = esperanzaSet();
     var n = 0;
-    for (var i = 1; i <= 30; i++) if (!e[String(i)]) n++;
+    for (var i = 1; i <= TOTAL_TAREAS; i++) if (!e[String(i)]) n++;
     return n;
   }
 
   function textoContador(day) {
     var e = esperanzaSet();
     var hechas = 0, extra = 0;
-    for (var i = 1; i <= 30; i++) {
+    for (var i = 1; i <= TOTAL_TAREAS; i++) {
       var t = day && day.tasks && day.tasks[String(i)];
       if (!t || !t.hecha) continue;
       if (e[String(i)]) extra++;
@@ -2299,9 +2449,9 @@
   function estadoCelebracion(day) {
     return {
       g1: rangoCompleto(day, 1, 10),
-      g2: rangoCompleto(day, 11, 20),
-      g3: rangoCompleto(day, 21, 30),
-      dia: rangoCompleto(day, 1, 30)
+      g2: rangoCompleto(day, 11, 19),
+      g3: rangoCompleto(day, 20, 29),
+      dia: rangoCompleto(day, 1, 29)
     };
   }
 
@@ -2438,7 +2588,7 @@
   function countDone(day) {
     if (!day || !day.tasks) return 0;
     var n = 0;
-    for (var i = 1; i <= 30; i++) {
+    for (var i = 1; i <= TOTAL_TAREAS; i++) {
       if (day.tasks[String(i)] && day.tasks[String(i)].hecha) n++;
     }
     return n;
@@ -2609,10 +2759,11 @@
     var day = store.days[dateKey];
     var tabs = document.getElementById("diarioTabs");
     if (tabs) tabs.classList.remove("hidden");
-    var start = currentGroup * 10;
+    var rangos = [[1, 10], [11, 19], [20, 29]];
+    var rango = rangos[currentGroup] || rangos[0];
     var NAMES = tasksParaMostrar();
-    for (var i = 0; i < 10; i++) {
-      lista.appendChild(makeDiarioRow(day, start + i + 1, NAMES, TASK_EMOJIS));
+    for (var i = rango[0]; i <= rango[1]; i++) {
+      lista.appendChild(makeDiarioRow(day, i, NAMES, TASK_EMOJIS));
     }
   }
 
@@ -3928,7 +4079,7 @@
       var fecha = dates[d];
       var day = store.days[fecha];
       if (isV13Day(day)) day = migrateV13Day(day);
-      for (var i = 1; i <= 30; i++) {
+      for (var i = 1; i <= TOTAL_TAREAS; i++) {
         var t = (day.tasks && day.tasks[String(i)]) || { hecha: false, hora: null };
         lines.push([
           csvEscape(fecha),
@@ -4074,12 +4225,12 @@
 
   function cumplimientoDeDia(day) {
     if (!day || !day.tasks) return null;
-    return countDone(day) / 30;
+    return countDone(day) / TOTAL_TAREAS;
   }
 
   function diaOrganizacion(day) {
     if (!day || !day.tasks) return false;
-    return !!(day.tasks["25"] && day.tasks["25"].hecha);
+    return !!(day.tasks["24"] && day.tasks["24"].hecha);
   }
 
   function countCerradasMeta(data, meta, days) {
@@ -4094,7 +4245,7 @@
   }
 
   function diaCumplido(day) {
-    return !!(day && day.tasks && countDone(day) === 30);
+    return !!(day && day.tasks && countDone(day) === TOTAL_TAREAS);
   }
 
   function countCerradasMetaRango(data, meta, start, end) {
@@ -4882,7 +5033,10 @@
       }
     }
 
+    migrarAlarmasNativasV32();
+
     // Migrar alarmas por tarea guardadas previamente
+    if (pendienteAlarmasNativasV32()) return 0; /* v32: esperar a mover las alarmas nativas */
     var tareas = loadAlarmasTareas();
     Object.keys(tareas).forEach(function (key) {
       var a = tareas[key];
@@ -5144,6 +5298,7 @@
     var saved = {};
     try { saved = JSON.parse(localStorage.getItem(ALARMAS_TAREAS_KEY) || "{}") || {}; } catch (e) { saved = {}; }
     var out = {};
+    if (saved.ordenTareas === "v32") out.ordenTareas = "v32";
     Object.keys(saved).forEach(function (k) {
       var s = saved[k];
       if (!s || !/^\d+$/.test(k) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(s.hora || "")) return;
